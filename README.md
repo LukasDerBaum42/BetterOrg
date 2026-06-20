@@ -42,7 +42,7 @@ you get stuck and I'll help.
 data/
   app.db                     sqlite: users + sessions
   posts/<post-id>/
-    meta.json                title, author, assigned[], date
+    meta.json                title, author, assigned[], tags[], date
     thread.md                main thread - sequence of +++json+++ blocks
     comments/
       <msgID>_<uniqueID>.md  one file = one comment-thread (head + replies)
@@ -58,7 +58,7 @@ file to keep in sync.
 
 | Package | Owns |
 |---|---|
-| `posts/` | Post/Message/CommentThread structs, all file I/O, permissions (`Post.CanEdit`) |
+| `posts/` | Post/Message/CommentThread structs, all file I/O, permissions (`Post.CanEdit`), tags (`posts/tags.go`: normalize, filter, list) |
 | `refs/` | Parsing `#id` patterns in text, turning them into links |
 | `render/` | Markdown rendering + wiring refs into rendered HTML |
 | `store/` | SQLite: users, sessions |
@@ -66,8 +66,40 @@ file to keep in sync.
 | `templates/` | All `.templ` pages |
 | `routes_*.go`, `main.go` | HTTP routing only - should stay thin |
 
+## Tags and filtering
+
+- Tags live on `Post.Tags` (`[]string`, lowercased + deduped automatically
+  by `posts.normalizeTags`).
+- Entered via a dropdown of existing tags (multi-select) + a free-text
+  "comma-separated new tags" box - both feed the same backend list, see
+  `posts.SplitTagInput` and the `tags`/`new_tags` form fields in
+  `routes_posts.go`.
+- The homepage filter bar (`templates.FilterBar`) is a plain GET form -
+  filtering happens via `?tag=x&tag=y&assigned=user` query params, so
+  filtered views are bookmarkable/shareable links. `posts.Filter` does
+  AND-matching on tags (a post must have every selected tag).
+- To change tag matching to OR, or add more filter dimensions, see
+  `posts.Filter` in `posts/tags.go` - the comment there explains the
+  intended extension point.
+
+## Getting an ID to reference (#id)
+
+Every post title, top-level message, and comment head has a small `#id`
+button next to it (`templates.RefBadge`) - click it to copy `#id` to your
+clipboard, ready to paste into any message/comment body. The copy
+behavior is one small JS file, `static/ref-badge.js`, loaded once
+site-wide from `base_layout.templ`.
+
 ## Known limitations (intentionally not fixed, flagging instead of guessing)
 
+- **Tag filter matching is exact, case-insensitive only** - no partial
+  matching, no synonyms. Tags are lowercased on save, so "Bug" and "bug"
+  are already the same tag; there's no fuzzy matching beyond that.
+- **The clipboard copy in `ref-badge.js` requires either HTTPS or a
+  fallback `document.execCommand("copy")` path** - both are implemented,
+  but very old browsers without either will silently do nothing. If you
+  want a visible failure message instead of silent no-op, that's the one
+  function (`fallbackCopy`) to touch.
 - **Markdown body containing a literal line that is just `+++`** will be
   misread as a message boundary. Rare in practice, but if you hit it, the
   fix is to change `messageDelim` in `posts/message.go` to something even

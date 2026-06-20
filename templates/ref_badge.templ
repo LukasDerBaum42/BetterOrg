@@ -1,0 +1,80 @@
+package templates
+
+// RefBadge renders a small "#id" button next to a post title, message,
+// or comment head. Clicking it copies "#id" to the clipboard.
+//
+// Implementation note: this uses a plain data-ref-id attribute plus one
+// delegated click listener (added once in base_layout.templ) rather than
+// templ's inline JS-call attribute syntax, since the data-attribute
+// approach is simpler to read and more portable across templ versions.
+//
+// HOW TO EXTEND THIS LATER: if you want badges to show something other
+// than the raw ID (e.g. a short title preview on hover), this is the one
+// place to change - every call site (post cards, messages, comment
+// heads) already goes through here.
+templ RefBadge(id string) {
+	<button
+		type="button"
+		class="ref-badge"
+		title="Copy reference"
+		data-ref-id={ id }
+	>
+		#{ id }
+	</button>
+}
+
+templ RefBadgeScript() {
+	<script>
+		// Copy-to-clipboard for ".ref-badge" buttons (see templates/ref_badge.templ).
+        // One delegated listener on document instead of one per-button, so this
+        // keeps working for badges added after page load (none currently are,
+        // but this is the simplest version that won't need touching if that
+        // changes later).
+        document.addEventListener("click", function (event) {
+         	const badge = event.target.closest(".ref-badge");
+       		if (!badge) return;
+
+        	const id = badge.dataset.refId;
+        	if (!id) return;
+
+        	const text = "#" + id;
+
+        	const showCopied = () => {
+                const original = badge.textContent;
+        		badge.textContent = "Copied!";
+  				badge.classList.add("ref-badge-copied");
+        		setTimeout(() => {
+         			badge.textContent = original;
+       			    badge.classList.remove("ref-badge-copied");
+        		    }, 1200);
+        	    };
+
+        	if (navigator.clipboard && navigator.clipboard.writeText) {
+        		navigator.clipboard.writeText(text).then(showCopied).catch(() => {
+         			fallbackCopy(text);
+         			showCopied();
+                });
+        	} else {
+        		fallbackCopy(text);
+        		showCopied();
+        	}
+        });
+
+        // fallbackCopy handles browsers/contexts where the async Clipboard API
+        // isn't available (e.g. non-HTTPS contexts in some browsers).
+        function fallbackCopy(text) {
+         	const el = document.createElement("textarea");
+         	el.value = text;
+            el.style.position = "fixed";
+       		el.style.opacity = "0";
+       		document.body.appendChild(el);
+       		el.select();
+       		try {
+      			document.execCommand("copy");
+   			} catch (e) {
+      		// nothing more we can do - clipboard access denied
+       	    }
+       		document.body.removeChild(el);
+        }
+	</script>
+}

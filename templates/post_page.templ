@@ -12,16 +12,20 @@ import (
 // one-line change at the call site - no need to touch every nested
 // templ component's signature.
 type PostPageData struct {
-	Post           posts.Post
-	Messages       []posts.Message
-	CommentsByMsg  map[string][]posts.CommentThread // keyed by parent message ID
-	CurrentUser    string
-	CanEdit        bool // currentUser is author or assigned
+	Post          posts.Post
+	Messages      []posts.Message
+	CommentsByMsg map[string][]posts.CommentThread // keyed by parent message ID
+	AllTags       []string                         // every distinct tag in use, for the tag-edit dropdown
+	CurrentUser   string
+	CanEdit       bool // currentUser is author or assigned
 }
 
 templ PostPage(data PostPageData) {
 	<article class="post-page">
-		<h1>{ data.Post.Title }</h1>
+		<h1>
+			{ data.Post.Title }
+			@RefBadge(data.Post.ID)
+		</h1>
 
 		<p class="post-meta">
 			By { data.Post.Author }
@@ -31,8 +35,20 @@ templ PostPage(data PostPageData) {
 			· { data.Post.Date }
 		</p>
 
+		if len(data.Post.Tags) > 0 {
+			<div class="tags">
+				for _, t := range data.Post.Tags {
+					<a class="tag" href={ templ.SafeURL("/?tag=" + t) }>{ t }</a>
+				}
+			</div>
+		}
+
 		if data.CanEdit {
 			@AssignForm(data.Post)
+			<form class="tags-form" method="post" action={ templ.SafeURL("/post/" + data.Post.ID + "/tags") }>
+				@TagPicker(data.AllTags, data.Post.Tags)
+				<button type="submit">Update tags</button>
+			</form>
 		}
 
 		<div class="thread">
@@ -58,7 +74,10 @@ templ PostPage(data PostPageData) {
 templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThread, currentUser string) {
 	<section class="message-block">
 		<div class="message" id={ "msg-" + msg.ID }>
-			<p class="message-meta">{ msg.Author } · { msg.Date }</p>
+			<p class="message-meta">
+				{ msg.Author } · { msg.Date }
+				@RefBadge(msg.ID)
+			</p>
 			<div class="message-body">
 				@templ.Raw(RenderBody(msg.Body))
 			</div>
@@ -87,6 +106,7 @@ templ CommentHead(postID string, c posts.CommentThread) {
 		<div class="comment-head">
 			<p class="message-meta">
 				{ c.Head.Author } · { c.Head.Date }
+				@RefBadge(c.ID)
 				·
 				<span>{ replyCountLabel(len(c.Replies)) }</span>
 			</p>

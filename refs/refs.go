@@ -16,12 +16,20 @@ import (
 	"regexp"
 )
 
-// refPattern matches a literal "#" followed by one or more digits, e.g.
-// "#20260619171530". IDs in this app are always numeric timestamps, so
-// this is unambiguous against things like markdown headings ("# Title")
-// because headings are followed by a space/letter, not a digit directly
-// after the hash.
-var refPattern = regexp.MustCompile(`#(\d{8,})`)
+// refPattern matches a literal "#" followed by an ID. There are three ID
+// shapes in this app (see posts/post.go, posts/message.go,
+// posts/comment.go):
+//   - post ID:          digits only, e.g. "20260619171530"
+//   - message ID:       digits "." digits, e.g. "20260619171530.123456789"
+//   - comment-thread ID: <message ID> "_" <message ID>, e.g.
+//     "20260619171530.111_20260619171605.222"
+//
+// The pattern below matches the longest of these three shapes greedily,
+// so a comment ID's embedded "_" and second timestamp aren't cut off.
+// IDs always start with digits, so this is unambiguous against markdown
+// headings ("# Title") - those are followed by a space/letter, never a
+// digit, right after the hash.
+var refPattern = regexp.MustCompile(`#(\d+(?:\.\d+)?(?:_\d+(?:\.\d+)?)?)`)
 
 // Resolver looks up what a given ID actually is, so Render knows which
 // kind of link to produce and what label to show. Implemented by the

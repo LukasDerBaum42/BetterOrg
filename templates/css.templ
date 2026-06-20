@@ -286,6 +286,93 @@ templ common_css() {
             color: var(--muted);
             margin-bottom: 0.3rem;
         }
+
+
+        
+        /* Tags - displayed on cards, post page, etc (reuses .tag/.tags from
+           the post-card styles already defined above, plus a few additions) */
+        h1 .tags,
+        .post-page > .tags {
+          margin: 0.5rem 0 1rem;
+        }
+         
+        /* Tag-edit form on the post page */
+        .tags-form {
+          display: flex;
+          align-items: flex-end;
+          gap: 0.75rem;
+          margin-bottom: 1.5rem;
+          flex-wrap: wrap;
+        }
+         
+        .tags-form select,
+        .tags-form input {
+          margin-bottom: 0;
+        }
+         
+        /* Filter bar */
+        .filter-bar {
+          display: flex;
+          align-items: flex-end;
+          gap: 1.5rem;
+          flex-wrap: wrap;
+          background: var(--card-bg);
+          border: 1px solid var(--border);
+          border-radius: var(--radius);
+          padding: 1rem 1.25rem;
+          margin-bottom: 1.5rem;
+        }
+         
+        .filter-group {
+          display: flex;
+          flex-direction: column;
+        }
+         
+        .filter-group select {
+          min-width: 10rem;
+        }
+         
+        .filter-bar button[type="submit"] {
+          height: 2.4rem;
+        }
+         
+        .clear-filters {
+          font-size: 0.9rem;
+          color: var(--muted);
+          align-self: center;
+        }
+         
+        /* Reference badges - the small "#id" copy buttons next to titles,
+           messages, and comment heads */
+        .ref-badge {
+          display: inline-block;
+          background: none;
+          border: 1px solid var(--border);
+          color: var(--muted);
+          font-size: 0.75rem;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          padding: 0.1rem 0.45rem;
+          border-radius: 999px;
+          cursor: pointer;
+          vertical-align: middle;
+          margin-left: 0.5rem;
+        }
+         
+        .ref-badge:hover {
+          border-color: var(--accent);
+          color: var(--accent);
+        }
+         
+        .ref-badge-copied {
+          border-color: #2e9e5b;
+          color: #2e9e5b;
+        }
+         
+        h1 .ref-badge {
+          font-size: 0.7rem;
+          vertical-align: middle;
+        }
+
 	</style>
 	@AuthCSS()
 	@PostListCSS()

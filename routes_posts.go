@@ -24,9 +24,25 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 			return
 		}
 
-		usernames, _ := authSvc.DB.ListUsernames() // best-effort; empty list is fine if this fails
+		query := r.URL.Query()
+		selectedTags := query["tag"]
+		selectedAssignee := query.Get("assigned")
 
-		render(w, r, "Notes", templates.PostList(allPosts, usernames, auth.CurrentUser(r)))
+		filtered := posts.Filter(allPosts, selectedTags, selectedAssignee)
+
+		usernames, _ := authSvc.DB.ListUsernames() // best-effort; empty list is fine if this fails
+		allTags, _ := posts.ListTags()             // best-effort; empty list just means no filter options shown
+
+		data := templates.PostListData{
+			Posts:            filtered,
+			Usernames:        usernames,
+			AllTags:          allTags,
+			SelectedTags:     selectedTags,
+			SelectedAssignee: selectedAssignee,
+			CurrentUser:      auth.CurrentUser(r),
+		}
+
+		render(w, r, "Notes", templates.PostList(data))
 	})
 
 	// --- create a post -----------------------------------------------
@@ -42,7 +58,12 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		content := r.FormValue("content")
 		assigned := r.Form["assigned"] // values from the <select multiple>
 
-		p, err := posts.CreatePost(title, currentUser, assigned)
+		// Tags come from two inputs that both feed the same list: a
+		// dropdown of existing tags (multi-select, name="tags") and a
+		// free-text box for new ones (comma-separated, name="new_tags").
+		tags := append(r.Form["tags"], posts.SplitTagInput(r.FormValue("new_tags"))...)
+
+		p, err := posts.CreatePost(title, currentUser, assigned, tags)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
@@ -85,12 +106,15 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 			return
 		}
 
+		allTags, _ := posts.ListTags() // best-effort; empty list just means no dropdown options shown
+
 		currentUser := auth.CurrentUser(r)
 
 		data := templates.PostPageData{
 			Post:          post,
 			Messages:      messages,
 			CommentsByMsg: commentsByMsg,
+			AllTags:       allTags,
 			CurrentUser:   currentUser,
 			CanEdit:       post.CanEdit(currentUser),
 		}
@@ -126,6 +150,37 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 			Body:   content,
 		})
 		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+
+		http.Redirect(w, r, "/post/"+id, http.StatusSeeOther)
+	}))
+
+	// --- update tags (author/assigned only) ----------------------------
+
+	r.Post("/post/{id}/tags", authSvc.RequireLogin(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+
+		id := chi.URLParam(r, "id")
+		currentUser := auth.CurrentUser(r)
+
+		post, err := posts.LoadPost(id)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+
+		if !post.CanEdit(currentUser) {
+			http.Error(w, "only the author and assigned users can edit tags", http.StatusForbidden)
+			return
+		}
+
+		tags := append(r.Form["tags"], posts.SplitTagInput(r.FormValue("new_tags"))...)
+		if err := post.SetTags(tags); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}

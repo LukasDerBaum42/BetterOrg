@@ -19,6 +19,8 @@ templ BaseLayout(title string, path []string, currentUser string, child templ.Co
 			<script>
             hljs.highlightAll();
             </script>
+            <script src="/static/ref-badge.js"></script>
+            @RefBadgeScript()
 		</body>
 	</html>
 }

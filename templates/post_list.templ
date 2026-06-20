@@ -2,26 +2,48 @@ package templates
 
 import "BetterOrg/posts"
 
-templ PostList(allPosts []posts.Post, usernames []string, currentUser string) {
+
+// PostListData bundles everything the homepage needs. Kept as a struct
+// (not loose params) so adding a new filter or field later is a one-line
+// change here plus one at the call site.
+type PostListData struct {
+	Posts            []posts.Post
+	Usernames        []string // for the "assign to" / "filter by assignee" pickers
+	AllTags          []string // every distinct tag in use, for dropdowns
+	SelectedTags     []string // tags currently applied as a filter (from ?tag=...)
+	SelectedAssignee string   // assignee currently applied as a filter (from ?assigned=...)
+	CurrentUser      string
+}
+
+
+templ PostList(data PostListData) {
 	<div class="post-container">
 		<div class="new-post-div">
-			if currentUser != "" {
+			@FilterBar(data.AllTags, data.Usernames, data.SelectedTags, data.SelectedAssignee)
+			
+			if data.CurrentUser != "" {
 				<form class="new-post-form" action="/post/new" method="post">
 					<h2>New Post</h2>
+
 					<input type="text" name="title" placeholder="Title" required/>
+
 					<label class="field-label">Assign to (besides you)</label>
 					<select name="assigned" multiple size="4">
-						for _, u := range usernames {
-							if u != currentUser {
+						for _, u := range data.Usernames {
+							if u != data.CurrentUser {
 								<option value={ u }>{ u }</option>
 							}
 						}
 					</select>
+
+					@TagPicker(data.AllTags, nil)
+
 					<textarea
 						name="content"
 						rows="8"
 						placeholder="First message in the thread..."
 					></textarea>
+
 					<br/>
 					<button type="submit">Create Post</button>
 				</form>
@@ -30,16 +52,77 @@ templ PostList(allPosts []posts.Post, usernames []string, currentUser string) {
 			}
 		</div>
 		<div class="post-list">
-			for _, post := range allPosts {
+			if len(data.Posts) == 0 {
+				<p class="hint">No posts match these filters.</p>
+			}
+
+			for _, post := range data.Posts {
 				@PostCard(post)
 			}
 		</div>
 	</div>
 }
 
+// TagPicker is the tag-selection UI used on the create-post form (and
+// reusable later on an edit-tags form): a dropdown of existing tags plus
+// a free-text box for adding new ones. Both inputs feed into the
+// handler's combined "tags" + "new_tags" form fields - see
+// routes_posts.go.
+templ TagPicker(allTags []string, selected []string) {
+	<label class="field-label">Tags</label>
+	if len(allTags) > 0 {
+		<select name="tags" multiple size="4">
+			for _, t := range allTags {
+				<option value={ t } selected?={ contains(selected, t) }>{ t }</option>
+			}
+		</select>
+	}
+	<input type="text" name="new_tags" placeholder="Add new tag(s), comma-separated"/>
+}
+
+
+// FilterBar is a GET form so results stay bookmarkable/shareable -
+// submitting it just reloads "/" with ?tag=...&assigned=... query params,
+// which routes_posts.go's homepage handler reads directly.
+templ FilterBar(allTags []string, usernames []string, selectedTags []string, selectedAssignee string) {
+	if len(allTags) > 0 || len(usernames) > 0 {
+		<form class="filter-bar" action="/" method="get">
+			if len(allTags) > 0 {
+				<div class="filter-group">
+					<label class="field-label">Filter by tag</label>
+					<select name="tag" multiple size="4">
+						for _, t := range allTags {
+							<option value={ t } selected?={ contains(selectedTags, t) }>{ t }</option>
+						}
+					</select>
+				</div>
+			}
+
+			<div class="filter-group">
+				<label class="field-label">Filter by assigned</label>
+				<select name="assigned">
+					<option value="">Anyone</option>
+					for _, u := range usernames {
+						<option value={ u } selected?={ u == selectedAssignee }>{ u }</option>
+					}
+				</select>
+			</div>
+
+			<button type="submit">Filter</button>
+			if len(selectedTags) > 0 || selectedAssignee != "" {
+				<a class="clear-filters" href="/">Clear</a>
+			}
+		</form>
+	}
+}
+
+
 templ PostCard(post posts.Post) {
 	<div class="post-card">
-		<h2><a href={ templ.SafeURL("/post/" + post.ID) }>{ post.Title }</a></h2>
+		<h2>
+			<a href={ templ.SafeURL("/post/" + post.ID) }>{ post.Title }</a>
+			@RefBadge(post.ID)
+		</h2>
 		<p>
 			By { post.Author }
 			if len(post.Assigned) > 0 {
@@ -47,6 +130,13 @@ templ PostCard(post posts.Post) {
 			}
 			· { post.Date }
 		</p>
+		if len(post.Tags) > 0 {
+			<div class="tags">
+				for _, t := range post.Tags {
+					<a class="tag" href={ templ.SafeURL("/?tag=" + t) }>{ t }</a>
+				}
+			</div>
+		}
 	</div>
 }
 
@@ -63,6 +153,17 @@ func joinStrings(items []string) string {
 		out += s
 	}
 	return out
+}
+
+// contains is a small helper for the "selected?" checks above - templ's
+// expression syntax doesn't have a builtin "in" operator.
+func contains(items []string, target string) bool {
+	for _, s := range items {
+		if s == target {
+			return true
+		}
+	}
+	return false
 }
 
 templ PostListCSS() {
@@ -98,6 +199,10 @@ templ PostListCSS() {
         .post-card h2 {
             margin-bottom: 0.4rem;
             font-size: 1.25rem;
+        }
+
+        .post-card span {
+            color: var(--accent);
         }
 
         .post-card p {

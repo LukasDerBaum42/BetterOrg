@@ -15,7 +15,10 @@ templ CommentPage(data CommentPageData) {
 			<a href={ templ.SafeURL("/post/" + data.PostID) }>← back to { data.PostTitle }</a>
 		</p>
 
-		<h1>Comment thread</h1>
+		<h1>
+			Comment thread
+			@RefBadge(data.Comment.ID)
+		</h1>
 
 		<div class="thread">
 			@CommentMessageBlock(data.Comment.Head)
@@ -36,7 +39,10 @@ templ CommentPage(data CommentPageData) {
 
 templ CommentMessageBlock(msg posts.Message) {
 	<div class="message" id={ "msg-" + msg.ID }>
-		<p class="message-meta">{ msg.Author } · { msg.Date }</p>
+		<p class="message-meta">
+			{ msg.Author } · { msg.Date }
+			@RefBadge(msg.ID)
+		</p>
 		<div class="message-body">
 			@templ.Raw(RenderBody(msg.Body))
 		</div>

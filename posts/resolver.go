@@ -17,7 +17,10 @@ type RefResolver struct{}
 // Resolve implements refs.Resolver. It tries, in order:
 //  1. is this a post ID?
 //  2. is this a top-level message ID inside some post's thread.md?
-//  3. is this a comment-thread ID inside some post's comments/?
+//  3. is this a comment-thread ID, OR the ID of a message WITHIN a
+//     comment thread (the head or any reply) - both the head and every
+//     reply are plain Message values with their own IDs, same shape as
+//     top-level messages, so they need their own lookup here too.
 //
 // This is a brute-force search over all posts, which is fine at the
 // scale of a personal notes app. If this ever needs to scale up, add an
@@ -46,13 +49,25 @@ func (RefResolver) Resolve(id string) (label string, url string, ok bool) {
 			}
 		}
 
-		// 3. comment-thread ID match
+		// 3. comment-thread ID, or a message (head/reply) within one
 		comments, err := ListComments(p.ID)
 		if err == nil {
 			for _, c := range comments {
 				if c.ID == id {
 					return fmt.Sprintf("comment in %q", truncate(p.Title, 30)),
 						"/post/" + p.ID + "/comment/" + c.ID, true
+				}
+
+				if c.Head.ID == id {
+					return fmt.Sprintf("comment in %q", truncate(p.Title, 30)),
+						"/post/" + p.ID + "/comment/" + c.ID + "#msg-" + c.Head.ID, true
+				}
+
+				for _, reply := range c.Replies {
+					if reply.ID == id {
+						return fmt.Sprintf("reply in %q", truncate(p.Title, 30)),
+							"/post/" + p.ID + "/comment/" + c.ID + "#msg-" + reply.ID, true
+					}
 				}
 			}
 		}

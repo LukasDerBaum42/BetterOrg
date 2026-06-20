@@ -21,6 +21,7 @@ type Post struct {
 	Title       string   `json:"title"`
 	Author      string   `json:"author"`       // username
 	Assigned    []string `json:"assigned"`     // usernames who may post/edit alongside Author
+	Tags        []string `json:"tags"`         // free-form labels, e.g. "bug", "idea"
 	Date        string   `json:"date"`         // creation date, YYYY-MM-DD
 	ExternalRef string   `json:"external_ref"` // optional: another post/comment ID this links to
 }
@@ -71,12 +72,13 @@ func NewPostID() string {
 
 // CreatePost makes a new post folder (meta.json + empty thread.md +
 // comments/ + images/) and returns the resulting Post.
-func CreatePost(title, author string, assigned []string) (Post, error) {
+func CreatePost(title, author string, assigned []string, tags []string) (Post, error) {
 	p := Post{
 		ID:       NewPostID(),
 		Title:    title,
 		Author:   author,
 		Assigned: assigned,
+		Tags:     normalizeTags(tags),
 		Date:     time.Now().Format("2006-01-02"),
 	}
 
