@@ -1,19 +1,24 @@
 package templates
 
-
-templ BaseLayout(title string, path []string, child templ.Component) {
+templ BaseLayout(title string, path []string, currentUser string, child templ.Component) {
 	<!DOCTYPE html>
 	<html>
 		<head>
 			<meta charset="utf-8"/>
-			<title>{title}</title>
-			<link rel="stylesheet" href="/static/style.css"/>
+			<title>{ title }</title>
+			<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+
+			<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/highlight.min.js"></script>
+			@CSS("dark")
 		</head>
 		<body>
-			@Navbar(path)
+			@Navbar(path, currentUser)
 			<main>
 				@child
 			</main>
+			<script>
+            hljs.highlightAll();
+            </script>
 		</body>
 	</html>
 }

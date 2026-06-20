@@ -1,10 +1,21 @@
 package templates
 
-templ Navbar(path []string) {
+// Navbar is the top site nav. path is currently unused breadcrumb data
+// from the original scaffold - kept as a parameter for compatibility,
+// feel free to use it for breadcrumbs later or drop it.
+//
+// currentUser is "" when logged out.
+templ Navbar(path []string, currentUser string) {
 	<nav>
-		<a href="/">Home</a>
-		for _, p := range path {
-			<a href={"/" + p}>{p}</a>
-		}
+		<ul>
+			<li><a href="/">Notes</a></li>
+			if currentUser != "" {
+				<li class="nav-user">{ currentUser }</li>
+				<li><a href="/logout">Log out</a></li>
+			} else {
+				<li><a href="/login">Log in</a></li>
+				<li><a href="/register">Register</a></li>
+			}
+		</ul>
 	</nav>
 }

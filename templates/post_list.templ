@@ -1,0 +1,123 @@
+package templates
+
+import "BetterOrg/posts"
+
+templ PostList(allPosts []posts.Post, usernames []string, currentUser string) {
+	<div class="post-container">
+		<div class="new-post-div">
+			if currentUser != "" {
+				<form class="new-post-form" action="/post/new" method="post">
+					<h2>New Post</h2>
+					<input type="text" name="title" placeholder="Title" required/>
+					<label class="field-label">Assign to (besides you)</label>
+					<select name="assigned" multiple size="4">
+						for _, u := range usernames {
+							if u != currentUser {
+								<option value={ u }>{ u }</option>
+							}
+						}
+					</select>
+					<textarea
+						name="content"
+						rows="8"
+						placeholder="First message in the thread..."
+					></textarea>
+					<br/>
+					<button type="submit">Create Post</button>
+				</form>
+			} else {
+				<p class="hint"><a href="/login">Log in</a> to create a post.</p>
+			}
+		</div>
+		<div class="post-list">
+			for _, post := range allPosts {
+				@PostCard(post)
+			}
+		</div>
+	</div>
+}
+
+templ PostCard(post posts.Post) {
+	<div class="post-card">
+		<h2><a href={ templ.SafeURL("/post/" + post.ID) }>{ post.Title }</a></h2>
+		<p>
+			By { post.Author }
+			if len(post.Assigned) > 0 {
+				· assigned: { joinStrings(post.Assigned) }
+			}
+			· { post.Date }
+		</p>
+	</div>
+}
+
+// joinStrings is a tiny helper since templ expressions can't call
+// strings.Join inline with a non-constant separator easily in all
+// versions - kept here so it's easy to swap/extend later (e.g. render
+// assigned users as linked chips instead of plain text).
+func joinStrings(items []string) string {
+	out := ""
+	for i, s := range items {
+		if i > 0 {
+			out += ", "
+		}
+		out += s
+	}
+	return out
+}
+
+templ PostListCSS() {
+	<style>
+        .post-container {
+            display: flex;
+            flex-direction: row;
+            gap: 2rem;
+        }
+
+        .new-post-div {
+            flex: 1;
+        }
+
+        .post-list {
+            flex: 1;
+        }
+        
+	    /* Multi-select for assigning users on post creation */
+        .new-post-form select[multiple] {
+            margin-bottom: 0.75rem;
+        }
+
+		/* Post cards */
+        .post-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .post-card h2 {
+            margin-bottom: 0.4rem;
+            font-size: 1.25rem;
+        }
+
+        .post-card p {
+            margin: 0.2rem 0;
+            color: var(--muted);
+            font-size: 0.9rem;
+        }
+        /* New post form */
+        .new-post-form {
+            flex: 1;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 2.5rem;
+        }
+        
+        .new-post-form h2 {
+            margin-bottom: 1rem;
+        }
+
+	</style>
+}

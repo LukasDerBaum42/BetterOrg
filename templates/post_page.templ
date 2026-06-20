@@ -1,0 +1,207 @@
+package templates
+
+import (
+	"strconv"
+
+	"BetterOrg/posts"
+)
+
+// PostPageData bundles everything PostPage needs to render. Built by the
+// handler in main.go, kept as a plain struct (not scattered loose
+// params) so adding a new field later is a one-line change here plus a
+// one-line change at the call site - no need to touch every nested
+// templ component's signature.
+type PostPageData struct {
+	Post           posts.Post
+	Messages       []posts.Message
+	CommentsByMsg  map[string][]posts.CommentThread // keyed by parent message ID
+	CurrentUser    string
+	CanEdit        bool // currentUser is author or assigned
+}
+
+templ PostPage(data PostPageData) {
+	<article class="post-page">
+		<h1>{ data.Post.Title }</h1>
+
+		<p class="post-meta">
+			By { data.Post.Author }
+			if len(data.Post.Assigned) > 0 {
+				· assigned: { joinStrings(data.Post.Assigned) }
+			}
+			· { data.Post.Date }
+		</p>
+
+		if data.CanEdit {
+			@AssignForm(data.Post)
+		}
+
+		<div class="thread">
+			for _, msg := range data.Messages {
+				@MessageBlock(data.Post.ID, msg, data.CommentsByMsg[msg.ID], data.CurrentUser)
+			}
+		</div>
+
+		if data.CanEdit {
+			<form class="reply-form main-thread-reply" method="post" action={ templ.SafeURL("/post/" + data.Post.ID + "/message") }>
+				<h3>Add to thread</h3>
+				<textarea name="content" rows="5" placeholder="Write a message... (use #id to reference a post, message, or comment)"></textarea>
+				<br/>
+				<button type="submit">Post</button>
+			</form>
+		} else {
+			<p class="hint">Only the author and assigned users can post in the main thread.</p>
+		}
+	</article>
+}
+
+// MessageBlock renders one top-level message plus its comment heads.
+templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThread, currentUser string) {
+	<section class="message-block">
+		<div class="message" id={ "msg-" + msg.ID }>
+			<p class="message-meta">{ msg.Author } · { msg.Date }</p>
+			<div class="message-body">
+				@templ.Raw(RenderBody(msg.Body))
+			</div>
+			if currentUser != "" {
+				<form class="comment-form" method="post" action={ templ.SafeURL("/post/" + postID + "/message/" + msg.ID + "/comment") }>
+					<textarea name="content" rows="2" placeholder="Start a comment thread..."></textarea>
+					<button type="submit">Comment</button>
+				</form>
+			}
+		</div>
+		if len(comments) > 0 {
+			<div class="comments">
+				for _, c := range comments {
+					@CommentHead(postID, c)
+				}
+			</div>
+		}
+	</section>
+}
+
+// CommentHead renders just the head (first message) of a comment-thread
+// inline under its parent message, with a link to the comment's own
+// full page (where replies live).
+templ CommentHead(postID string, c posts.CommentThread) {
+	<a class="comment-link" href={ templ.SafeURL("/post/" + postID + "/comment/" + c.ID) }>
+		<div class="comment-head">
+			<p class="message-meta">
+				{ c.Head.Author } · { c.Head.Date }
+				·
+				<span>{ replyCountLabel(len(c.Replies)) }</span>
+			</p>
+			<div class="message-body">
+				@templ.Raw(RenderBody(c.Head.Body))
+			</div>
+		</div>
+	</a>
+}
+
+// AssignForm lets an existing author/assigned user delegate by adding
+// another assigned user.
+templ AssignForm(post posts.Post) {
+	<form class="assign-form" method="post" action={ templ.SafeURL("/post/" + post.ID + "/assign") }>
+		<input type="text" name="username" placeholder="Add assigned user..."/>
+		<button type="submit">Assign</button>
+	</form>
+}
+
+// replyCountLabel formats a reply count for display. templ text
+// expressions must be strings, so this exists instead of inlining
+// strconv.Itoa everywhere a count needs to be shown.
+func replyCountLabel(n int) string {
+	if n == 1 {
+		return "1 reply"
+	}
+	return strconv.Itoa(n) + " replies"
+}
+
+
+templ PostCSS() {
+	<style>
+
+        .comment-link {
+            color: var(--text);
+            text-decoration: none;
+            transition: 0.2s;
+        }
+        .comment-link:hover {
+            color: var(--text);
+            text-decoration: none;
+            transition: 0.2s;
+            transform: scale(1.01);
+        }
+		/* Comments nested inside a message */
+        .comments {
+            flex: 1;
+            max-width: 40%;
+            margin-top: 1rem;
+            padding-left: 1rem;
+            /*background: var(--card-bg);*/
+            border-left: 2px solid var(--border);
+            /*border-radius: var(--radius);*/
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            /*padding: 1rem;*/
+        }
+
+        .comment-form {
+            padding: 0.3rem;
+            padding-top: 2rem;
+        }
+		
+		/* Single post page */
+        .post-page .post-meta {
+            color: var(--muted);
+            margin-bottom: 1.5rem;
+        }
+        
+        .post-page .content {
+            font-size: 1.05rem;
+        }
+        
+        .post-page .content img {
+            max-width: 100%;
+            border-radius: 6px;
+        }
+        
+        /*pre {
+            background: var(--text);
+            color: var(--bg);
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+        }*/
+        
+        code {
+            background: var(--code-bg);
+            padding: 0.15rem 0.4rem;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        
+        /* Edit post page */
+        .edit-post form textarea {
+            min-height: 20rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        .message-block {
+            display: flex;
+            flex-direction: row;
+            align-items: flex-start;
+            border-bottom: 1px solid var(--border);
+            /*border-radius: var(--radius);*/
+            background: var(--bg);
+            padding: 1rem;
+            gap: 1rem;
+        }
+
+        .message-block .message {
+            flex: 1;
+            margin-right: auto;
+            /*max-width: 40%;*/
+        }
+	</style>
+}

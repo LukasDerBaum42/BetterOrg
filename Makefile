@@ -7,9 +7,8 @@ main: main.go style/ templates/ public/
 	go build -o dist/
 # 	cd dist && python -m http.server 8765
 
-# build_dev: main.go style/ templates/ public/
-# 	$(templ) generate
-# 	go run . --dev
+dev: main
+	cd dist && ./BetterOrg
 	
 # dev: main.go style/ templates/ public/
 # 	go install
