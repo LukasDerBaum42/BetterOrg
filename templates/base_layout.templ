@@ -1,0 +1,19 @@
+package templates
+
+
+templ BaseLayout(title string, path []string, child templ.Component) {
+	<!DOCTYPE html>
+	<html>
+		<head>
+			<meta charset="utf-8"/>
+			<title>{title}</title>
+			<link rel="stylesheet" href="/static/style.css"/>
+		</head>
+		<body>
+			@Navbar(path)
+			<main>
+				@child
+			</main>
+		</body>
+	</html>
+}

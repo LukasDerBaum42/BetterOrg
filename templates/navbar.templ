@@ -1,0 +1,10 @@
+package templates
+
+templ Navbar(path []string) {
+	<nav>
+		<a href="/">Home</a>
+		for _, p := range path {
+			<a href={"/" + p}>{p}</a>
+		}
+	</nav>
+}
