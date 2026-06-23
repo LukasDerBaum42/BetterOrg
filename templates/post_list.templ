@@ -1,0 +1,270 @@
+package templates
+
+import "BetterOrg/posts"
+
+
+// PostListData bundles everything the homepage needs. Kept as a struct
+// (not loose params) so adding a new filter or field later is a one-line
+// change here plus one at the call site.
+type PostListData struct {
+	Posts            []posts.Post
+	Previews         map[string]string // post ID -> short plain-text excerpt of its first message
+	Usernames        []string          // for the "assign to" / "filter by assignee" pickers
+	AllTags          []string          // every distinct tag in use, for dropdowns
+	SelectedTags     []string          // tags currently applied as a filter (from ?tag=...)
+	SelectedAssignee string            // assignee currently applied as a filter (from ?assigned=...)
+	CurrentUser      string
+}
+
+
+templ PostList(data PostListData) {
+	<div class="post-container">
+		<div class="new-post-div">
+			@FilterBar(data.AllTags, data.Usernames, data.SelectedTags, data.SelectedAssignee)
+			
+			if data.CurrentUser != "" {
+				<form class="new-post-form" action="/post/new" method="post">
+					<h2>New Post</h2>
+
+					<input type="text" name="title" placeholder="Title" required/>
+					
+					@CheckboxGroup("assigned", "Assign to (besides you)", assignableUsers(data.Usernames, data.CurrentUser), nil)
+
+					@TagPicker(data.AllTags, nil)
+
+					<textarea
+						name="content"
+						rows="8"
+						placeholder="First message in the thread..."
+					></textarea>
+
+					<br/>
+					<button type="submit">Create Post</button>
+				</form>
+			} else {
+				<p class="hint"><a href="/login">Log in</a> to create a post.</p>
+			}
+		</div>
+		<div class="post-list">
+			if len(data.Posts) == 0 {
+				<p class="hint">No posts match these filters.</p>
+			}
+
+			for _, post := range data.Posts {
+				@PostCard(post, data.Previews[post.ID])
+			}
+		</div>
+	</div>
+	@LiveScript("/events")
+}
+
+
+// CheckboxGroup renders a labeled set of checkboxes all sharing the same
+// form field name (so the backend reads them the same way it would read
+// a <select multiple> - r.Form[name] - no route changes needed). Used
+// for "assign to," the tag picker, and the tag filter: anywhere a person
+// needs to pick several options from a list with the current selection
+// state visible at a glance and removable with a plain click.
+//
+// HOW TO EXTEND THIS LATER: this is the one place that controls how
+// every multi-select picker in the app looks/behaves. Change the markup
+// here and every picker updates together.
+templ CheckboxGroup(name string, label string, options []string, selected []string) {
+	<label class="field-label">{ label }</label>
+	<div class="checkbox-group">
+		for _, opt := range options {
+			<label class="checkbox-pill">
+				<input type="checkbox" name={ name } value={ opt } checked?={ contains(selected, opt) }/>
+				<span>{ opt }</span>
+			</label>
+		}
+	</div>
+}
+
+
+
+// TagPicker is the tag-selection UI used on the create-post form (and
+// reusable on the edit-tags form): a checkbox pill per existing tag,
+// plus a free-text box for adding new ones. Both inputs feed into the
+// handler's combined "tags" + "new_tags" form fields - see
+// routes_posts.go.
+templ TagPicker(allTags []string, selected []string) {
+	if len(allTags) > 0 {
+		@CheckboxGroup("tags", "Tags", allTags, selected)
+	} else {
+		<label class="field-label">Tags</label>
+	}
+	<input type="text" name="new_tags" placeholder="Add new tag(s), comma-separated"/>
+}
+
+
+// FilterBar is a GET form so results stay bookmarkable/shareable -
+// submitting it just reloads "/" with ?tag=...&assigned=... query params,
+// which routes_posts.go's homepage handler reads directly.
+templ FilterBar(allTags []string, usernames []string, selectedTags []string, selectedAssignee string) {
+	if len(allTags) > 0 || len(usernames) > 0 {
+		<form class="filter-bar" action="/" method="get">
+			if len(allTags) > 0 {
+				<div class="filter-group">
+					@CheckboxGroup("tag", "Filter by tag", allTags, selectedTags)
+				</div>
+			}
+
+			<div class="filter-group">
+				<label class="field-label">Filter by assigned</label>
+				<select name="assigned">
+					<option value="">Anyone</option>
+					for _, u := range usernames {
+						<option value={ u } selected?={ u == selectedAssignee }>{ u }</option>
+					}
+				</select>
+			</div>
+
+			<button type="submit">Filter</button>
+			if len(selectedTags) > 0 || selectedAssignee != "" {
+				<a class="clear-filters" href="/">Clear</a>
+			}
+		</form>
+	}
+}
+
+
+
+templ PostCard(post posts.Post, preview string) {
+	<div class="post-card">
+		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
+			<h2>
+				<span>{ post.Title }</span>
+				@RefBadge(post.ID)
+			</h2>
+			<p class="post-meta">
+				By { post.Author }
+				if len(post.Assigned) > 0 {
+					· assigned: { joinStrings(post.Assigned) }
+				}
+				· { post.Date }
+			</p>
+		</a>
+		if len(post.Tags) > 0 {
+			<div class="tags">
+				for _, t := range post.Tags {
+					<a class="tag" href={ templ.SafeURL("/?tag=" + t) }>{ t }</a>
+				}
+			</div>
+		}
+		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
+			if preview != "" {
+				<div class="message-body">@templ.Raw(RenderBody(preview)) </div>
+			}
+		</a>
+		
+	</div>
+}
+
+// joinStrings is a tiny helper since templ expressions can't call
+// strings.Join inline with a non-constant separator easily in all
+// versions - kept here so it's easy to swap/extend later (e.g. render
+// assigned users as linked chips instead of plain text).
+func joinStrings(items []string) string {
+	out := ""
+	for i, s := range items {
+		if i > 0 {
+			out += ", "
+		}
+		out += s
+	}
+	return out
+}
+
+// contains is a small helper for the "selected?" checks above - templ's
+// expression syntax doesn't have a builtin "in" operator.
+func contains(items []string, target string) bool {
+	for _, s := range items {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
+templ PostListCSS() {
+	<style>
+        .post-container {
+            display: flex;
+            flex-direction: row;
+            gap: 2rem;
+        }
+
+        .new-post-div {
+            flex: 1;
+        }
+
+        .post-list {
+            flex: 1;
+        }
+        
+	    /* Multi-select for assigning users on post creation */
+        .new-post-form select[multiple] {
+            margin-bottom: 0.75rem;
+        }
+
+		/* Post cards */
+        .post-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .post-card h2 {
+            margin-bottom: 0.4rem;
+            font-size: 1.25rem;
+        }
+
+        .post-card span {
+            color: var(--accent);
+        }
+
+        .post-meta {
+            margin: 0.2rem 0;
+            color: var(--muted);
+            font-size: 0.9rem;
+        }
+        
+        .post-preview {
+            color: var(--text);
+            font-size: 1.0rem;
+        }
+
+        
+        /* New post form */
+        .new-post-form {
+            flex: 1;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 2.5rem;
+        }
+        
+        .new-post-form h2 {
+            margin-bottom: 1rem;
+        }
+
+	</style>
+}
+
+
+
+// assignableUsers returns usernames minus the current user, since you
+// can't assign yourself (you're already the author).
+func assignableUsers(usernames []string, currentUser string) []string {
+	out := make([]string, 0, len(usernames))
+	for _, u := range usernames {
+		if u != currentUser {
+			out = append(out, u)
+		}
+	}
+	return out
+}

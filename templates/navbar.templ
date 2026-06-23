@@ -1,10 +1,77 @@
 package templates
 
-templ Navbar(path []string) {
+// Navbar is the top site nav. path is currently unused breadcrumb data
+// from the original scaffold - kept as a parameter for compatibility,
+// feel free to use it for breadcrumbs later or drop it.
+//
+// currentUser is "" when logged out. theme is passed straight through
+// from BaseLayout so the toggle button can show/target the current
+// state - data-theme={ theme } here is just a hook for your own JS/CSS,
+// nothing in this file decides what "light"/"dark" actually look like.
+templ Navbar(path []string, currentUser string, theme string) {
 	<nav>
-		<a href="/">Home</a>
-		for _, p := range path {
-			<a href={"/" + p}>{p}</a>
-		}
+		<ul>
+			<li><a href="/">Notes</a></li>
+			<li class="button">
+				<button type="button" id="theme-toggle" class="theme-toggle" data-theme={ theme }>
+					Toggle theme
+				</button>
+			</li>
+			
+			if currentUser != "" {
+				<li class="nav-user">{ currentUser }</li>
+				<li><a href="/logout">Log out</a></li>
+			} else {
+				<li><a href="/login">Log in</a></li>
+				<li><a href="/register">Register</a></li>
+			}
+		</ul>
 	</nav>
+}
+
+
+
+templ ThemeToggleScript() {
+	<script>
+		// Makes "#theme-toggle" (see templates/navbar.templ) actually do
+        // something: flips between "light" and "dark", saves the choice in the
+        // "theme" cookie (read server-side by currentTheme() in
+        // render_helper.go), then reloads so every part of the page - including
+        // anything rendered server-side based on theme - is consistent.
+        //
+        // The cookie itself is the single source of truth for "what's the
+        // current theme," read fresh on every click via getThemeCookie() below,
+        // rather than trusting a DOM attribute that could drift out of sync with
+        // it (e.g. after a reload that didn't actually re-render data-theme
+        // correctly, or if some other script touches the attribute).
+        //
+        // HOW TO EXTEND THIS LATER: if you add more than two themes (see the
+        // README section on adding new themes), replace toggle()'s light/dark
+        // flip with a cycle through your full theme list, or swap the button
+        // for a <select> that calls setThemeCookie(this.value) on change -
+        // everything else here (the cookie read/write, the reload) stays the
+        // same either way.
+        document.addEventListener("click", function (event) {
+            const button = event.target.closest("#theme-toggle");
+            if (!button) return;
+        
+            const current = getThemeCookie() || "light";
+            const next = current === "dark" ? "light" : "dark";
+        
+            setThemeCookie(next);
+            location.reload();
+        });
+        
+        function getThemeCookie() {
+            const match = document.cookie.match(/(?:^|;\s*)theme=([^;]+)/);
+            return match ? decodeURIComponent(match[1]) : null;
+        }
+        
+        function setThemeCookie(theme) {
+            // 1 year, available site-wide, readable by both this script and the
+            // server (no HttpOnly, since the client needs to read it back too).
+            const maxAge = 60 * 60 * 24 * 365;
+            document.cookie = "theme=" + encodeURIComponent(theme) + "; path=/; max-age=" + maxAge + "; SameSite=Lax";
+        }
+	</script>
 }

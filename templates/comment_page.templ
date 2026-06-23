@@ -1,0 +1,87 @@
+package templates
+
+import "BetterOrg/posts"
+
+type CommentPageData struct {
+	PostID      string
+	PostTitle   string
+	Comment     posts.CommentThread
+	CurrentUser string
+}
+
+templ CommentPage(data CommentPageData) {
+	<article class="comment-page" data-events-url={ "/post/" + data.PostID + "/comment/" + data.Comment.ID + "/events" }>
+		<p class="breadcrumb">
+			<a href={ templ.SafeURL("/post/" + data.PostID) }>← back to { data.PostTitle }</a>
+		</p>
+
+		<h1>
+			Comment thread
+			@RefBadge(data.Comment.ID)
+		</h1>
+
+		<div class="thread">
+			@CommentMessageBlock(data.Comment.Head)
+
+			for _, reply := range data.Comment.Replies {
+				@CommentMessageBlock(reply)
+			}
+		</div>
+
+		<form class="reply-form" method="post" action={ templ.SafeURL("/post/" + data.PostID + "/comment/" + data.Comment.ID + "/reply") }>
+			<h3>Reply</h3>
+			<textarea name="content" rows="4" placeholder="Anyone can reply here..."></textarea>
+			<br/>
+			<button type="submit">Reply</button>
+		</form>
+	</article>
+	@LiveScript("/post/" + data.PostID + "/comment/" + data.Comment.ID + "/events")
+}
+
+templ CommentMessageBlock(msg posts.Message) {
+	<div class="message" id={ "msg-" + msg.ID }>
+		<p class="message-meta">
+			{ msg.Author } · { msg.Date }
+			@RefBadge(msg.ID)
+		</p>
+		<div class="message-body">
+			@templ.Raw(RenderBody(msg.Body))
+		</div>
+	</div>
+}
+
+templ CommentCSS() {
+	<style>
+  .comment-head {
+            background: var(--header-bg);
+            border-radius: 6px;
+            padding: 0.75rem 1rem;
+        }
+        
+        .comment-head .message-meta a {
+            color: var(--accent);
+        }
+        
+        .comment-form {
+            display: flex;
+            gap: 0.5rem;
+            align-items: flex-end;
+        }
+        
+        .comment-form textarea {
+            flex: 1;
+            margin-bottom: 0;
+            min-height: 2.5rem;
+        }
+        
+        /* Standalone comment-thread page */
+        .comment-page .breadcrumb {
+            margin-bottom: 1rem;
+        }
+        
+        .comment-page .breadcrumb a {
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+	</style>
+}
