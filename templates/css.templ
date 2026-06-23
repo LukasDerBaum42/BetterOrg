@@ -27,7 +27,7 @@ templ light_mode() {
             --error: #c0392b;
             --input-bg: #fff;
             --button-hover: #2f4ec2;
-            --button-text: #fff;
+            --button-text: #ffffff;
             --tag-bg: #eef1fb;
             --pp-content-bg: #ff0000;
             --pp-content-text: #0f0;
@@ -116,6 +116,9 @@ templ common_css() {
             max-width: 720px;
             margin: 0 auto;
         }
+        nav ul .button{
+            margin-left: auto;
+        }
         
         nav a {
             font-weight: 600;
@@ -152,7 +155,7 @@ templ common_css() {
         
         button[type="submit"] {
             background: var(--accent);
-            color: var();
+            color: var(--button-text);
             border: none;
             padding: 0.6rem 1.25rem;
             border-radius: 6px;
@@ -202,6 +205,12 @@ templ common_css() {
         .assign-form input {
             flex: 1;
             margin-bottom: 0;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            font-family: inherit;
+            background: var(--imput-bg);
+            color: var(--text);
         }
         
         /* Thread / messages */
@@ -308,6 +317,12 @@ templ common_css() {
         .tags-form select,
         .tags-form input {
           margin-bottom: 0;
+          border: 1px solid var(--border);
+          border-radius: 6px;
+          font-size: 1rem;
+          font-family: inherit;
+          background: var(--imput-bg);
+          color: var(--text);
         }
          
         /* Filter bar */
@@ -326,10 +341,24 @@ templ common_css() {
         .filter-group {
           display: flex;
           flex-direction: column;
+          margin-bottom: auto;
         }
-         
+        
+       
+        .filter-group select option,
         .filter-group select {
           min-width: 10rem;
+          
+        }
+
+        select option,
+        select {
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            font-family: inherit;
+            background: var(--imput-bg);
+            color: var(--text);
         }
          
         .filter-bar button[type="submit"] {
@@ -378,5 +407,6 @@ templ common_css() {
 	@PostListCSS()
 	@PostCSS()
 	@CommentCSS()
+	@CheckBoxCSS()
 }
 

@@ -7,7 +7,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"BetterOrg/auth"
+	"BetterOrg/live"
 	"BetterOrg/posts"
+	renderpkg "BetterOrg/render"
 	"BetterOrg/templates"
 )
 
@@ -16,7 +18,15 @@ import (
 // new route later, e.g. "delete a post" or "edit a message" - follow the
 // same shape as the handlers below: load data, check permissions, do the
 // thing, redirect or render.
-func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
+//
+// broker is the shared SSE broker (see live/broker.go) - every handler
+// that adds a post/message/comment/reply renders the new piece through
+// the same templ components used for normal page loads, then publishes
+// that HTML to whoever's subscribed; the .../events routes are what
+// subscribes browsers to those publishes. See LiveScript in
+// templates/ref_badge.templ for how the client inserts the HTML once it
+// arrives.
+func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker) {
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		allPosts, err := posts.ListPosts()
 		if err != nil {
@@ -30,11 +40,23 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 
 		filtered := posts.Filter(allPosts, selectedTags, selectedAssignee)
 
+		// Build a short preview of each post's opening message for the
+		// card list. Only done for the posts actually being shown
+		// (after filtering), not every post in the system, since this
+		// means one extra file read per visible card.
+		previews := make(map[string]string, len(filtered))
+		for _, p := range filtered {
+			if msg, ok, err := posts.FirstMessage(p.ID); err == nil && ok {
+				previews[p.ID] = renderpkg.Excerpt(msg.Body, 160)
+			}
+		}
+
 		usernames, _ := authSvc.DB.ListUsernames() // best-effort; empty list is fine if this fails
 		allTags, _ := posts.ListTags()             // best-effort; empty list just means no filter options shown
 
 		data := templates.PostListData{
 			Posts:            filtered,
+			Previews:         previews,
 			Usernames:        usernames,
 			AllTags:          allTags,
 			SelectedTags:     selectedTags,
@@ -43,6 +65,12 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		}
 
 		render(w, r, "Notes", templates.PostList(data))
+	})
+
+	// --- live updates for the homepage post list ------------------------
+
+	r.Get("/events", func(w http.ResponseWriter, r *http.Request) {
+		live.ServeSSE(w, r, broker, live.HomeTopic())
 	})
 
 	// --- create a post -----------------------------------------------
@@ -56,7 +84,7 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		currentUser := auth.CurrentUser(r)
 		title := r.FormValue("title")
 		content := r.FormValue("content")
-		assigned := r.Form["assigned"] // values from the <select multiple>
+		assigned := r.Form["assigned"] // values from the checkbox pills
 
 		// Tags come from two inputs that both feed the same list: a
 		// dropdown of existing tags (multi-select, name="tags") and a
@@ -70,7 +98,7 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		}
 
 		if content != "" {
-			err = posts.AppendMessage(posts.ThreadPath(p.ID), posts.Message{
+			_, err = posts.AppendMessage(posts.ThreadPath(p.ID), posts.Message{
 				Author: currentUser,
 				Body:   content,
 			})
@@ -78,6 +106,25 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 				http.Error(w, err.Error(), 500)
 				return
 			}
+		}
+
+		// Publish to the homepage, not the post's own topic - nobody can
+		// be subscribed to a post's topic before the post exists, so a
+		// publish there would always have zero listeners. The thing
+		// that's actually new to anyone already on "/" is the card itself.
+		preview := ""
+		if msg, ok, _ := posts.FirstMessage(p.ID); ok {
+			preview = renderpkg.Excerpt(msg.Body, 160)
+		}
+		if html, err := templates.RenderToString(templates.PostCard(p, preview)); err == nil {
+			broker.Publish(live.HomeTopic(), live.Event{
+				Name: "post",
+				Data: live.EventData{
+					HTML:           html,
+					TargetSelector: ".post-list",
+					Action:         "prepend",
+				},
+			})
 		}
 
 		http.Redirect(w, r, "/post/"+p.ID, http.StatusSeeOther)
@@ -108,18 +155,35 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 
 		allTags, _ := posts.ListTags() // best-effort; empty list just means no dropdown options shown
 
+		// One DB lookup per distinct author, not per message - several
+		// messages from the same person shouldn't mean repeated queries.
+		trustedAuthors := make(map[string]bool)
+		for _, msg := range messages {
+			if _, checked := trustedAuthors[msg.Author]; !checked {
+				trustedAuthors[msg.Author] = authSvc.DB.IsTrustedHTML(msg.Author)
+			}
+		}
+
 		currentUser := auth.CurrentUser(r)
 
 		data := templates.PostPageData{
-			Post:          post,
-			Messages:      messages,
-			CommentsByMsg: commentsByMsg,
-			AllTags:       allTags,
-			CurrentUser:   currentUser,
-			CanEdit:       post.CanEdit(currentUser),
+			Post:           post,
+			Messages:       messages,
+			CommentsByMsg:  commentsByMsg,
+			AllTags:        allTags,
+			CurrentUser:    currentUser,
+			CanEdit:        post.CanEdit(currentUser),
+			TrustedAuthors: trustedAuthors,
 		}
 
 		render(w, r, post.Title, templates.PostPage(data))
+	})
+
+	// --- live updates for a post page -----------------------------------
+
+	r.Get("/post/{id}/events", func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		live.ServeSSE(w, r, broker, live.PostTopic(id))
 	})
 
 	// --- add a message to the main thread (author/assigned only) ------
@@ -145,13 +209,38 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 			return
 		}
 
-		err = posts.AppendMessage(posts.ThreadPath(id), posts.Message{
+		msg, err := posts.AppendMessage(posts.ThreadPath(id), posts.Message{
 			Author: currentUser,
 			Body:   content,
 		})
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
+		}
+
+		// Render with a non-empty placeholder, not the sender's own
+		// currentUser: this HTML is broadcast to every viewer of the
+		// post, not just the sender, and MessageBlock's currentUser
+		// param only controls whether to show the "start a comment"
+		// form - which is fine to show to everyone, since the form's
+		// own route (RequireLogin) still enforces login at submit time
+		// regardless of who's looking at a given broadcast copy.
+		//
+		// authorTrustedHTML is looked up here, server-side, from the
+		// poster's OWN account (currentUser == msg.Author, since they
+		// just posted it) - never from anything the request itself
+		// claims, which is what keeps this safe against someone trying
+		// to inject raw HTML via this path.
+		authorTrustedHTML := authSvc.DB.IsTrustedHTML(currentUser)
+		if html, err := templates.RenderToString(templates.MessageBlock(id, msg, nil, "viewer", authorTrustedHTML)); err == nil {
+			broker.Publish(live.PostTopic(id), live.Event{
+				Name: "message",
+				Data: live.EventData{
+					HTML:           html,
+					TargetSelector: ".thread",
+					Action:         "append",
+				},
+			})
 		}
 
 		http.Redirect(w, r, "/post/"+id, http.StatusSeeOther)
@@ -180,7 +269,7 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		}
 
 		tags := append(r.Form["tags"], posts.SplitTagInput(r.FormValue("new_tags"))...)
-		if err := post.SetTags(tags); err != nil {
+		if _, err := posts.SetTags(id, tags); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -207,7 +296,7 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 
 		newAssignee := strings.TrimSpace(r.FormValue("username"))
 		if newAssignee != "" {
-			if err := post.AddAssigned(newAssignee); err != nil {
+			if _, err := posts.AddAssigned(id, newAssignee); err != nil {
 				http.Error(w, err.Error(), 500)
 				return
 			}
@@ -234,10 +323,27 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 			return
 		}
 
-		_, err := posts.CreateComment(id, msgID, currentUser, content)
+		comment, err := posts.CreateComment(id, msgID, currentUser, content)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
+		}
+
+		if html, err := templates.RenderToString(templates.CommentHead(id, comment)); err == nil {
+			broker.Publish(live.PostTopic(id), live.Event{
+				Name: "comment",
+				Data: live.EventData{
+					HTML: html,
+					// Targets the message's own [data-msg-id] section, not
+					// .comments directly - a message starting from zero
+					// comments has no .comments div yet (see MessageBlock
+					// in post_page.templ), so "append-comment" finds or
+					// creates it client-side. See appendComment in
+					// templates/ref_badge.templ's LiveScript.
+					TargetSelector: `[data-msg-id="` + msgID + `"]`,
+					Action:         "append-comment",
+				},
+			})
 		}
 
 		http.Redirect(w, r, "/post/"+id+"#msg-"+msgID, http.StatusSeeOther)
@@ -271,6 +377,14 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 		render(w, r, "Comment", templates.CommentPage(data))
 	})
 
+	// --- live updates for a comment-thread page -------------------------
+
+	r.Get("/post/{id}/comment/{commentID}/events", func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		commentID := chi.URLParam(r, "commentID")
+		live.ServeSSE(w, r, broker, live.CommentTopic(id, commentID))
+	})
+
 	// --- reply within a comment-thread (anyone logged in) --------------
 
 	r.Post("/post/{id}/comment/{commentID}/reply", authSvc.RequireLogin(func(w http.ResponseWriter, r *http.Request) {
@@ -280,9 +394,21 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service) {
 
 		content := r.FormValue("content")
 		if strings.TrimSpace(content) != "" {
-			if err := posts.AddReply(id, commentID, currentUser, content); err != nil {
+			msg, err := posts.AddReply(id, commentID, currentUser, content)
+			if err != nil {
 				http.Error(w, err.Error(), 500)
 				return
+			}
+
+			if html, err := templates.RenderToString(templates.CommentMessageBlock(msg)); err == nil {
+				broker.Publish(live.CommentTopic(id, commentID), live.Event{
+					Name: "reply",
+					Data: live.EventData{
+						HTML:           html,
+						TargetSelector: ".thread",
+						Action:         "append",
+					},
+				})
 			}
 		}
 

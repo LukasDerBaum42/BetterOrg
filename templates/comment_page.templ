@@ -10,7 +10,7 @@ type CommentPageData struct {
 }
 
 templ CommentPage(data CommentPageData) {
-	<article class="comment-page">
+	<article class="comment-page" data-events-url={ "/post/" + data.PostID + "/comment/" + data.Comment.ID + "/events" }>
 		<p class="breadcrumb">
 			<a href={ templ.SafeURL("/post/" + data.PostID) }>← back to { data.PostTitle }</a>
 		</p>
@@ -35,6 +35,7 @@ templ CommentPage(data CommentPageData) {
 			<button type="submit">Reply</button>
 		</form>
 	</article>
+	@LiveScript("/post/" + data.PostID + "/comment/" + data.Comment.ID + "/events")
 }
 
 templ CommentMessageBlock(msg posts.Message) {

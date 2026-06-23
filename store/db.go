@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
 	id            INTEGER PRIMARY KEY AUTOINCREMENT,
 	username      TEXT NOT NULL UNIQUE,
 	password_hash TEXT NOT NULL,
+	trusted_html  INTEGER NOT NULL DEFAULT 0,
 	created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -53,6 +54,18 @@ func Open(path string) (*DB, error) {
 	if _, err := sqlDB.Exec(schema); err != nil {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
+
+	// CREATE TABLE IF NOT EXISTS only runs once per database, so a
+	// database created before trusted_html existed would otherwise be
+	// stuck without it forever. ALTER TABLE ADD COLUMN is safe to run on
+	// every startup - it errors if the column already exists, which we
+	// deliberately ignore (there's no "ADD COLUMN IF NOT EXISTS" in
+	// sqlite, so checking-then-erroring is the standard pattern here).
+	//
+	// HOW TO EXTEND THIS LATER: any future column added to an existing
+	// table needs the same treatment - add it to schema above (for brand
+	// new databases) AND as an ALTER TABLE here (for existing ones).
+	sqlDB.Exec(`ALTER TABLE users ADD COLUMN trusted_html INTEGER NOT NULL DEFAULT 0`)
 
 	return &DB{sqlDB}, nil
 }

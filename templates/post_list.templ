@@ -8,10 +8,11 @@ import "BetterOrg/posts"
 // change here plus one at the call site.
 type PostListData struct {
 	Posts            []posts.Post
-	Usernames        []string // for the "assign to" / "filter by assignee" pickers
-	AllTags          []string // every distinct tag in use, for dropdowns
-	SelectedTags     []string // tags currently applied as a filter (from ?tag=...)
-	SelectedAssignee string   // assignee currently applied as a filter (from ?assigned=...)
+	Previews         map[string]string // post ID -> short plain-text excerpt of its first message
+	Usernames        []string          // for the "assign to" / "filter by assignee" pickers
+	AllTags          []string          // every distinct tag in use, for dropdowns
+	SelectedTags     []string          // tags currently applied as a filter (from ?tag=...)
+	SelectedAssignee string            // assignee currently applied as a filter (from ?assigned=...)
 	CurrentUser      string
 }
 
@@ -26,15 +27,8 @@ templ PostList(data PostListData) {
 					<h2>New Post</h2>
 
 					<input type="text" name="title" placeholder="Title" required/>
-
-					<label class="field-label">Assign to (besides you)</label>
-					<select name="assigned" multiple size="4">
-						for _, u := range data.Usernames {
-							if u != data.CurrentUser {
-								<option value={ u }>{ u }</option>
-							}
-						}
-					</select>
+					
+					@CheckboxGroup("assigned", "Assign to (besides you)", assignableUsers(data.Usernames, data.CurrentUser), nil)
 
 					@TagPicker(data.AllTags, nil)
 
@@ -57,25 +51,48 @@ templ PostList(data PostListData) {
 			}
 
 			for _, post := range data.Posts {
-				@PostCard(post)
+				@PostCard(post, data.Previews[post.ID])
 			}
 		</div>
 	</div>
+	@LiveScript("/events")
 }
 
+
+// CheckboxGroup renders a labeled set of checkboxes all sharing the same
+// form field name (so the backend reads them the same way it would read
+// a <select multiple> - r.Form[name] - no route changes needed). Used
+// for "assign to," the tag picker, and the tag filter: anywhere a person
+// needs to pick several options from a list with the current selection
+// state visible at a glance and removable with a plain click.
+//
+// HOW TO EXTEND THIS LATER: this is the one place that controls how
+// every multi-select picker in the app looks/behaves. Change the markup
+// here and every picker updates together.
+templ CheckboxGroup(name string, label string, options []string, selected []string) {
+	<label class="field-label">{ label }</label>
+	<div class="checkbox-group">
+		for _, opt := range options {
+			<label class="checkbox-pill">
+				<input type="checkbox" name={ name } value={ opt } checked?={ contains(selected, opt) }/>
+				<span>{ opt }</span>
+			</label>
+		}
+	</div>
+}
+
+
+
 // TagPicker is the tag-selection UI used on the create-post form (and
-// reusable later on an edit-tags form): a dropdown of existing tags plus
-// a free-text box for adding new ones. Both inputs feed into the
+// reusable on the edit-tags form): a checkbox pill per existing tag,
+// plus a free-text box for adding new ones. Both inputs feed into the
 // handler's combined "tags" + "new_tags" form fields - see
 // routes_posts.go.
 templ TagPicker(allTags []string, selected []string) {
-	<label class="field-label">Tags</label>
 	if len(allTags) > 0 {
-		<select name="tags" multiple size="4">
-			for _, t := range allTags {
-				<option value={ t } selected?={ contains(selected, t) }>{ t }</option>
-			}
-		</select>
+		@CheckboxGroup("tags", "Tags", allTags, selected)
+	} else {
+		<label class="field-label">Tags</label>
 	}
 	<input type="text" name="new_tags" placeholder="Add new tag(s), comma-separated"/>
 }
@@ -89,12 +106,7 @@ templ FilterBar(allTags []string, usernames []string, selectedTags []string, sel
 		<form class="filter-bar" action="/" method="get">
 			if len(allTags) > 0 {
 				<div class="filter-group">
-					<label class="field-label">Filter by tag</label>
-					<select name="tag" multiple size="4">
-						for _, t := range allTags {
-							<option value={ t } selected?={ contains(selectedTags, t) }>{ t }</option>
-						}
-					</select>
+					@CheckboxGroup("tag", "Filter by tag", allTags, selectedTags)
 				</div>
 			}
 
@@ -117,19 +129,22 @@ templ FilterBar(allTags []string, usernames []string, selectedTags []string, sel
 }
 
 
-templ PostCard(post posts.Post) {
+
+templ PostCard(post posts.Post, preview string) {
 	<div class="post-card">
-		<h2>
-			<a href={ templ.SafeURL("/post/" + post.ID) }>{ post.Title }</a>
-			@RefBadge(post.ID)
-		</h2>
-		<p>
-			By { post.Author }
-			if len(post.Assigned) > 0 {
-				· assigned: { joinStrings(post.Assigned) }
-			}
-			· { post.Date }
-		</p>
+		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
+			<h2>
+				<span>{ post.Title }</span>
+				@RefBadge(post.ID)
+			</h2>
+			<p class="post-meta">
+				By { post.Author }
+				if len(post.Assigned) > 0 {
+					· assigned: { joinStrings(post.Assigned) }
+				}
+				· { post.Date }
+			</p>
+		</a>
 		if len(post.Tags) > 0 {
 			<div class="tags">
 				for _, t := range post.Tags {
@@ -137,6 +152,12 @@ templ PostCard(post posts.Post) {
 				}
 			</div>
 		}
+		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
+			if preview != "" {
+				<div class="message-body">@templ.Raw(RenderBody(preview)) </div>
+			}
+		</a>
+		
 	</div>
 }
 
@@ -205,11 +226,18 @@ templ PostListCSS() {
             color: var(--accent);
         }
 
-        .post-card p {
+        .post-meta {
             margin: 0.2rem 0;
             color: var(--muted);
             font-size: 0.9rem;
         }
+        
+        .post-preview {
+            color: var(--text);
+            font-size: 1.0rem;
+        }
+
+        
         /* New post form */
         .new-post-form {
             flex: 1;
@@ -225,4 +253,18 @@ templ PostListCSS() {
         }
 
 	</style>
+}
+
+
+
+// assignableUsers returns usernames minus the current user, since you
+// can't assign yourself (you're already the author).
+func assignableUsers(usernames []string, currentUser string) []string {
+	out := make([]string, 0, len(usernames))
+	for _, u := range usernames {
+		if u != currentUser {
+			out = append(out, u)
+		}
+	}
+	return out
 }

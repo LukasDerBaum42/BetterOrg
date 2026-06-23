@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"BetterOrg/auth"
+	"BetterOrg/live"
 	"BetterOrg/posts"
 	renderpkg "BetterOrg/render"
 	"BetterOrg/store"
@@ -38,6 +39,11 @@ func main() {
 	// turn into links. See posts/resolver.go and render/render.go.
 	renderpkg.SetResolver(posts.RefResolver{})
 
+	// One shared broker for the whole process - see live/broker.go.
+	// registerPostRoutes both publishes to it (after a message/comment
+	// is saved) and exposes it via SSE routes for browsers to subscribe to.
+	broker := live.NewBroker()
+
 	r := chi.NewRouter()
 	r.Use(authSvc.Middleware)
 
@@ -47,10 +53,11 @@ func main() {
 	})
 
 	registerAuthRoutes(r, authSvc)
-	registerPostRoutes(r, authSvc)
+	registerPostRoutes(r, authSvc, broker)
 
 	log.Println("Listening on :8377")
 	if err := http.ListenAndServe(":8377", r); err != nil {
 		log.Fatal(err)
 	}
 }
+

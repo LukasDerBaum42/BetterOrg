@@ -340,9 +340,53 @@ button[type="submit"]:hover {
   font-size: 0.95rem;
 }
 
-/* Multi-select for assigning users on post creation */
-.new-post-form select[multiple] {
+/* Checkbox pill groups - used for "assign to," the tag picker, and the
+   tag filter. Replaces native <select multiple>, which makes selected
+   state hard to see and requires ctrl-click to deselect. */
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-bottom: 0.75rem;
+}
+
+.checkbox-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background: #fff;
+  transition: background 0.1s, border-color 0.1s;
+  user-select: none;
+}
+
+.checkbox-pill:hover {
+  border-color: var(--accent);
+}
+
+.checkbox-pill input[type="checkbox"] {
+  margin: 0;
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* When checked, highlight the whole pill so selection is obvious at a
+   glance without having to look closely at the tiny checkbox itself.
+   :has() covers current browsers with zero JS; .is-checked is a
+   fallback toggled by static/checkbox-pill.js for older browsers and
+   for pre-checked state on page load. */
+.checkbox-pill:has(input:checked),
+.checkbox-pill.is-checked {
+  background: #eef1fb;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .field-label {

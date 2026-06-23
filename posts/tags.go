@@ -32,7 +32,7 @@ func normalizeTags(raw []string) []string {
 
 // SplitTagInput parses a comma-separated tag string from a form field
 // (the free-text "add new tag" box) into a normalized slice. Combine its
-// result with any dropdown-selected tags before calling SetTags/CreatePost,
+// result with any checkbox-selected tags before calling SetTags/CreatePost,
 // e.g.:
 //
 //	tags := append(r.Form["tags"], posts.SplitTagInput(r.FormValue("new_tags"))...)
@@ -41,9 +41,31 @@ func SplitTagInput(raw string) []string {
 }
 
 // SetTags replaces a post's tags and saves meta.json.
-func (p *Post) SetTags(tags []string) error {
-	p.Tags = normalizeTags(tags)
-	return SaveMeta(*p)
+//
+// Like AddAssigned, this reloads meta.json from disk itself, inside a
+// per-post lock, rather than trusting any Post value the caller already
+// has - see posts/lock.go for why that's the part that actually closes
+// the race, not just serializing the writes.
+func SetTags(postID string, tags []string) (Post, error) {
+	var updated Post
+
+	err := withPostLock(postID, func() error {
+		p, err := LoadPost(postID)
+		if err != nil {
+			return err
+		}
+
+		p.Tags = normalizeTags(tags)
+
+		if err := SaveMeta(p); err != nil {
+			return err
+		}
+
+		updated = p
+		return nil
+	})
+
+	return updated, err
 }
 
 // HasTag reports whether the post has the given tag (case-insensitive,

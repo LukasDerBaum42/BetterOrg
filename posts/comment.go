@@ -44,22 +44,22 @@ func ParentOf(commentID string) string {
 // an initial head message, and returns the resulting CommentThread.
 func CreateComment(postID, parentMessageID, author, body string) (CommentThread, error) {
 	id := NewCommentID(parentMessageID)
-	head := Message{
-		ID:     NewMessageID(),
+
+	head, err := AppendMessage(CommentPath(postID, id), Message{
 		Author: author,
 		Body:   body,
-	}
-
-	if err := AppendMessage(CommentPath(postID, id), head); err != nil {
+	})
+	if err != nil {
 		return CommentThread{}, err
 	}
 
 	return CommentThread{ID: id, Head: head}, nil
 }
 
-// AddReply appends a reply message to an existing comment-thread. Open
-// to anyone - comment threads have no author/assigned restriction.
-func AddReply(postID, commentID, author, body string) error {
+// AddReply appends a reply message to an existing comment-thread and
+// returns the message as written (ID/Date filled in). Open to anyone -
+// comment threads have no author/assigned restriction.
+func AddReply(postID, commentID, author, body string) (Message, error) {
 	return AppendMessage(CommentPath(postID, commentID), Message{
 		Author: author,
 		Body:   body,

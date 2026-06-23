@@ -18,6 +18,14 @@ type PostPageData struct {
 	AllTags       []string                         // every distinct tag in use, for the tag-edit dropdown
 	CurrentUser   string
 	CanEdit       bool // currentUser is author or assigned
+
+	// TrustedAuthors maps username -> store.User.TrustedHTML, looked up
+	// by the route handler (which has DB access; this package
+	// deliberately doesn't) for every message author on this page. Only
+	// matters for top-level messages - see MessageBlock's
+	// authorTrustedHTML parameter. Comments/replies never consult this,
+	// regardless of what it contains for their author.
+	TrustedAuthors map[string]bool
 }
 
 templ PostPage(data PostPageData) {
@@ -53,7 +61,7 @@ templ PostPage(data PostPageData) {
 
 		<div class="thread">
 			for _, msg := range data.Messages {
-				@MessageBlock(data.Post.ID, msg, data.CommentsByMsg[msg.ID], data.CurrentUser)
+				@MessageBlock(data.Post.ID, msg, data.CommentsByMsg[msg.ID], data.CurrentUser, data.TrustedAuthors[msg.Author])
 			}
 		</div>
 
@@ -68,18 +76,29 @@ templ PostPage(data PostPageData) {
 			<p class="hint">Only the author and assigned users can post in the main thread.</p>
 		}
 	</article>
+	@LiveScript("/post/" + data.Post.ID + "/events")
 }
 
 // MessageBlock renders one top-level message plus its comment heads.
-templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThread, currentUser string) {
-	<section class="message-block">
+// authorTrustedHTML must come from a server-side lookup of the
+// MESSAGE'S AUTHOR (store.User.TrustedHTML), never from the viewer or
+// any request-controlled value - see render.ToHTML's doc comment for
+// why. This only affects msg.Body; comment heads rendered inside this
+// component always go through CommentHead's own RenderBody call, which
+// is unconditionally safe regardless of this parameter.
+templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThread, currentUser string, authorTrustedHTML bool) {
+	<section class="message-block" data-msg-id={ msg.ID }>
 		<div class="message" id={ "msg-" + msg.ID }>
 			<p class="message-meta">
 				{ msg.Author } · { msg.Date }
 				@RefBadge(msg.ID)
 			</p>
 			<div class="message-body">
-				@templ.Raw(RenderBody(msg.Body))
+				if authorTrustedHTML {
+					@templ.Raw(RenderBodyTrusted(msg.Body))
+				} else {
+					@templ.Raw(RenderBody(msg.Body))
+				}
 			</div>
 			if currentUser != "" {
 				<form class="comment-form" method="post" action={ templ.SafeURL("/post/" + postID + "/message/" + msg.ID + "/comment") }>
@@ -100,20 +119,25 @@ templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThr
 
 // CommentHead renders just the head (first message) of a comment-thread
 // inline under its parent message, with a link to the comment's own
-// full page (where replies live).
+// full page (where replies live). Always renders c.Head.Body through the
+// plain (untrusted) RenderBody, unconditionally - comments are open to
+// anyone with an account, so they may never render raw HTML regardless
+// of any user's TrustedHTML flag.
 templ CommentHead(postID string, c posts.CommentThread) {
 	<a class="comment-link" href={ templ.SafeURL("/post/" + postID + "/comment/" + c.ID) }>
-		<div class="comment-head">
-			<p class="message-meta">
-				{ c.Head.Author } · { c.Head.Date }
-				@RefBadge(c.ID)
-				·
-				<span>{ replyCountLabel(len(c.Replies)) }</span>
-			</p>
-			<div class="message-body">
-				@templ.Raw(RenderBody(c.Head.Body))
-			</div>
+	<div class="comment-head">
+		<p class="message-meta">
+			{ c.Head.Author } · { c.Head.Date }
+			@RefBadge(c.ID)
+			·
+			<span>{ replyCountLabel(len(c.Replies)) }</span>
+		</p>
+		<a class="comment-link" href={ templ.SafeURL("/post/" + postID + "/comment/" + c.ID) }>
+		<div class="message-body">
+			@templ.Raw(RenderBody(c.Head.Body))
 		</div>
+		</a>
+	</div>
 	</a>
 }
 

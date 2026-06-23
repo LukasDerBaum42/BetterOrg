@@ -23,6 +23,91 @@ templ RefBadge(id string) {
 	</button>
 }
 
+
+templ CheckBoxCSS(){
+	<style>
+		/* Checkbox pill groups - used for "assign to," the tag picker, and the
+		 tag filter. Replaces native <select multiple>, which makes selected
+		 state hard to see and requires ctrl-click to deselect. */
+		.checkbox-group {
+		    display: flex;
+			flex-wrap: wrap;
+		    gap: 0.5rem;
+			margin-bottom: 0.75rem;
+		}
+		
+		.checkbox-pill {
+		    display: inline-flex;
+			align-items: center;
+			gap: 0.4rem;
+			border: 1px solid var(--border);
+			border-radius: 999px;
+			padding: 0.35rem 0.8rem;
+			font-size: 0.9rem;
+			cursor: pointer;
+			transition: background 0.1s, border-color 0.1s;
+			user-select: none;
+            border-radius: var(--radius);
+            font-family: inherit;
+            background: var(--imput-bg);
+            color: var(--text);
+		}
+		
+		.checkbox-pill:hover {
+		    border-color: var(--accent);
+		}
+		
+		.checkbox-pill input[type="checkbox"] {
+		    margin: 0;
+		    width: 0.95rem;
+		    height: 0.95rem;
+		    accent-color: var(--accent);
+		    cursor: pointer;
+		}
+		
+		/* When checked, highlight the whole pill so selection is obvious at a
+		   glance without having to look closely at the tiny checkbox itself.
+		   :has() covers current browsers with zero JS; .is-checked is a
+		   fallback toggled by static/checkbox-pill.js for older browsers and
+		   for pre-checked state on page load. */
+		.checkbox-pill:has(input:checked),
+		.checkbox-pill.is-checked {
+		    background: var(--imput-bg);
+		    border-color: var(--accent);
+		    color: var(--accent);
+		    font-weight: 600;
+		}
+	</style>
+}
+
+templ CheckBoxScript() {
+	<script>
+		// Keeps ".checkbox-pill" labels visually in sync with their checkbox's
+        // checked state via a "is-checked" class. CSS ":has(input:checked)"
+        // already does this with zero JS in current browsers - this listener is
+        // just a fallback for older browsers without :has() support, and for
+        // pills that are pre-checked on page load (e.g. the tag-edit form
+        // showing a post's existing tags).
+        function syncCheckboxPills() {
+         	document.querySelectorAll(".checkbox-pill").forEach(function (pill) {
+           	    const box = pill.querySelector('input[type="checkbox"]');
+        		if (!box) return;
+    				pill.classList.toggle("is-checked", box.checked);
+         	});
+        }
+        
+        document.addEventListener("DOMContentLoaded", syncCheckboxPills);
+        
+        document.addEventListener("change", function (event) {
+         	if (event.target.matches('.checkbox-pill input[type="checkbox"]')) {
+      			event.target.closest(".checkbox-pill").classList.toggle("is-checked", event.target.checked);
+         	}
+        });
+	</script>
+}
+
+
+
 templ RefBadgeScript() {
 	<script>
 		// Copy-to-clipboard for ".ref-badge" buttons (see templates/ref_badge.templ).
@@ -76,5 +161,135 @@ templ RefBadgeScript() {
        	    }
        		document.body.removeChild(el);
         }
+	</script>
+}
+
+
+
+// LiveScript wires up live updates for the page it's placed on: it
+// renders a tiny invisible marker carrying the events URL, plus the SSE
+// client script that reads it. Call it once per page, anywhere inside
+// <body> - it doesn't need to wrap or sit inside any particular element,
+// since the script finds its own marker via a dedicated attribute rather
+// than depending on the page's root element having one.
+//
+// eventsURL is whatever the page's own /events route is - e.g.
+// "/events" on the homepage, "/post/" + post.ID + "/events" on a post
+// page, ".../comment/" + commentID + "/events" on a comment-thread page.
+//
+// HOW TO EXTEND THIS LATER: if a page ever needs to listen on more than
+// one events URL at once, call LiveScript once per URL - each call
+// renders its own marker + its own EventSource, so they won't conflict.
+templ LiveScript(eventsURL string) {
+	<span class="live-events-marker" data-events-url={ eventsURL } style="display:none"></span>
+	<script>
+		// Lives on the homepage, the post page, and the comment-thread page
+        // (see templates/post_list.templ, post_page.templ, comment_page.templ) -
+        // NOT loaded site-wide from base_layout.templ, since live updates only
+        // make sense on pages with something to update.
+        //
+        // Reads the events URL from the marker LiveScript renders right
+        // before this script tag (see templates/ref_badge.templ), rather
+        // than from some other page element, so this works regardless of
+        // what the rest of the page's markup looks like.
+        //
+        // Every event arrives as JSON: { html, targetSelector, action }. All
+        // three values are decided server-side (see live.EventData in
+        // live/broker.go and the broker.Publish call sites in routes_posts.go) -
+        // this script's only job is "find targetSelector, put html there
+        // according to action." No markdown/ref rendering happens here; the HTML
+        // is already fully rendered server-side through the same templ
+        // components a normal page load uses.
+        (function () {
+			const markers = document.querySelectorAll(".live-events-marker[data-events-url]");
+			if (!markers.length) return;
+
+			markers.forEach(function (marker) {
+				subscribe(marker.dataset.eventsUrl);
+			});
+
+			function subscribe(eventsUrl) {
+				const source = new EventSource(eventsUrl);
+
+				// "message" = new top-level message on a post page
+				// "comment" = new comment-thread head on a post page
+				// "reply"   = new reply on a comment-thread page
+				// "post"    = new post card on the homepage
+				["message", "comment", "reply", "post"].forEach(function (eventName) {
+					source.addEventListener(eventName, function (e) {
+						handleEvent(eventName, JSON.parse(e.data));
+					});
+				});
+
+				// EventSource retries automatically on a dropped connection -
+				// no extra reconnect logic needed here.
+			}
+
+			function handleEvent(eventName, data) {
+				// The homepage is filterable (?tag=, ?assigned=) and each
+				// connected browser may have a different filter active. The
+				// server has no way to know that when it publishes, so a new
+				// post is only auto-inserted here if THIS browser currently has
+				// no filter applied - otherwise a card that doesn't match the
+				// active filter would incorrectly appear. With a filter active,
+				// the person just won't see the new post until they reload or
+				// change the filter, which is correct, not broken.
+				if (eventName === "post" && window.location.search) {
+					return;
+				}
+
+				if (data.action === "append-comment") {
+					appendComment(data);
+					return;
+				}
+
+				const target = document.querySelector(data.targetSelector);
+				if (!target) return;
+
+				switch (data.action) {
+					case "prepend":
+						target.insertAdjacentHTML("afterbegin", data.html);
+						break;
+					case "before":
+						target.insertAdjacentHTML("beforebegin", data.html);
+						break;
+					case "append":
+					default:
+						target.insertAdjacentHTML("beforeend", data.html);
+						break;
+				}
+
+				// If the homepage's "no posts match" hint is showing and a card
+				// just got inserted, drop the now-stale hint. Scoped to
+				// .post-list specifically since .hint is also used elsewhere
+				// on the page (e.g. "log in to create a post").
+				if (eventName === "post") {
+					const hint = document.querySelector(".post-list > .hint");
+					if (hint) hint.remove();
+				}
+			}
+
+			// MessageBlock (see templates/post_page.templ) only renders a
+			// .comments wrapper once a message already has at least one
+			// comment - a message starting from zero comments has nowhere
+			// to append the first new comment-head into. data.targetSelector
+			// here is the message's own [data-msg-id="..."] section (which
+			// always exists), not .comments itself - this finds .comments
+			// inside it if present, or creates it if this is the first
+			// comment on that message.
+			function appendComment(data) {
+				const section = document.querySelector(data.targetSelector);
+				if (!section) return;
+
+				let comments = section.querySelector(".comments");
+				if (!comments) {
+					comments = document.createElement("div");
+					comments.className = "comments";
+					section.appendChild(comments);
+				}
+
+				comments.insertAdjacentHTML("beforeend", data.html);
+			}
+        })();
 	</script>
 }

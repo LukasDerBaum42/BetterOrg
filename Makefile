@@ -1,10 +1,11 @@
 templ=$(HOME)/go/bin/templ
 
-main: main.go style/ templates/ public/
+main: main.go templates/
 	go mod tidy 
 	go get
 	$(templ) generate
-	go build -o dist/
+	go build -o dist/CLI ./CLI/main.go
+	go build -o dist/BetterOrg
 # 	cd dist && python -m http.server 8765
 
 dev: main

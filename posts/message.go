@@ -95,10 +95,12 @@ func formatMessage(m Message) (string, error) {
 }
 
 // AppendMessage writes a new message to the end of the thread file at
-// path, creating the file if it doesn't exist yet. This is the only
-// function that writes to thread files - both thread.md and every
-// comments/<id>.md file go through this same code path.
-func AppendMessage(path string, m Message) error {
+// path, creating the file if it doesn't exist yet, and returns the
+// message as actually written (with ID/Date filled in if they were
+// blank on the way in). This is the only function that writes to thread
+// files - both thread.md and every comments/<id>.md file go through
+// this same code path.
+func AppendMessage(path string, m Message) (Message, error) {
 	if m.ID == "" {
 		m.ID = NewMessageID()
 	}
@@ -108,17 +110,20 @@ func AppendMessage(path string, m Message) error {
 
 	block, err := formatMessage(m)
 	if err != nil {
-		return err
+		return Message{}, err
 	}
 
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
-		return err
+		return Message{}, err
 	}
 	defer f.Close()
 
-	_, err = f.WriteString(block)
-	return err
+	if _, err := f.WriteString(block); err != nil {
+		return Message{}, err
+	}
+
+	return m, nil
 }
 
 // LoadThread reads and parses every message in the thread file at path.

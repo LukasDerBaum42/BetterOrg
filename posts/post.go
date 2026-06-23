@@ -65,6 +65,28 @@ func CommentPath(postID, commentID string) string {
 	return filepath.Join(commentsDir(postID), commentID+".md")
 }
 
+// FirstMessage returns the opening message of a post's main thread, if
+// any. Used for previews (e.g. the homepage post card) where loading the
+// full thread would be wasteful - this still parses the whole thread.md
+// file (LoadThread has no way to stop early), but at least the caller
+// only has to deal with one Message instead of slicing the result
+// themselves everywhere a preview is needed.
+//
+// ok=false means the thread has no messages yet (a post can exist with
+// an empty thread.md if it was created with a blank "First message"
+// field) - callers should treat that as "no preview to show," not as an
+// error.
+func FirstMessage(postID string) (msg Message, ok bool, err error) {
+	msgs, err := LoadThread(ThreadPath(postID))
+	if err != nil {
+		return Message{}, false, err
+	}
+	if len(msgs) == 0 {
+		return Message{}, false, nil
+	}
+	return msgs[0], true, nil
+}
+
 // NewPostID returns a new timestamp-based post ID.
 func NewPostID() string {
 	return time.Now().Format("20060102150405")
@@ -167,14 +189,42 @@ func ListPosts() ([]Post, error) {
 // AddAssigned adds username to a post's Assigned list (if not already
 // present) and saves meta.json. Per the app's rules, any existing
 // assigned user (or the author) may delegate by adding others.
-func (p *Post) AddAssigned(username string) error {
-	for _, a := range p.Assigned {
-		if a == username {
-			return nil // already assigned
+//
+// This reloads meta.json from disk itself, inside a per-post lock,
+// rather than trusting any Post value the caller already has - if it
+// just mutated and saved an in-memory struct the caller passed in, two
+// concurrent calls could each start from the same stale Assigned list
+// and one would silently overwrite the other's change. See
+// posts/lock.go for why the lock alone wouldn't be enough without this.
+func AddAssigned(postID, username string) (Post, error) {
+	var updated Post
+
+	err := withPostLock(postID, func() error {
+		p, err := LoadPost(postID)
+		if err != nil {
+			return err
 		}
-	}
-	p.Assigned = append(p.Assigned, username)
-	return SaveMeta(*p)
+
+		already := false
+		for _, a := range p.Assigned {
+			if a == username {
+				already = true
+				break
+			}
+		}
+		if !already {
+			p.Assigned = append(p.Assigned, username)
+		}
+
+		if err := SaveMeta(p); err != nil {
+			return err
+		}
+
+		updated = p
+		return nil
+	})
+
+	return updated, err
 }
 
 // Validate checks the minimum fields a post needs to be considered
