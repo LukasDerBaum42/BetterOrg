@@ -18,6 +18,7 @@ import (
 // this is backward compatible.
 type Post struct {
 	ID          string   `json:"id"`
+	RID         int      `json:"rid,omitempty"` // relative ID (t1, t2, ...), 0 means not assigned
 	Title       string   `json:"title"`
 	Author      string   `json:"author"`       // username
 	Assigned    []string `json:"assigned"`     // usernames who may post/edit alongside Author
@@ -93,8 +94,9 @@ func NewPostID() string {
 }
 
 // CreatePost makes a new post folder (meta.json + empty thread.md +
-// comments/ + images/) and returns the resulting Post.
-func CreatePost(title, author string, assigned []string, tags []string) (Post, error) {
+// comments/ + images/) and returns the resulting Post. If idx is
+// non-nil, a relative ID (RID) is assigned and indexed in the DB.
+func CreatePost(title, author string, assigned []string, tags []string, idx RIDIndexer) (Post, error) {
 	p := Post{
 		ID:       NewPostID(),
 		Title:    title,
@@ -102,6 +104,14 @@ func CreatePost(title, author string, assigned []string, tags []string) (Post, e
 		Assigned: assigned,
 		Tags:     normalizeTags(tags),
 		Date:     time.Now().Format("2006-01-02"),
+	}
+
+	if idx != nil {
+		rid, err := AssignThreadRID(idx, p.ID)
+		if err != nil {
+			return Post{}, err
+		}
+		p.RID = rid
 	}
 
 	if err := os.MkdirAll(commentsDir(p.ID), 0755); err != nil {

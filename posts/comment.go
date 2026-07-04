@@ -11,6 +11,8 @@ import (
 // page). Anyone may add a reply, regardless of post permissions.
 type CommentThread struct {
 	ID      string
+	RID     int // per-thread comment RID (c1, c2, ... within the post)
+	MsgRID  int // per-message comment RID (c1, c2, ... under the parent message)
 	Head    Message
 	Replies []Message
 }
@@ -42,27 +44,34 @@ func ParentOf(commentID string) string {
 
 // CreateComment starts a new comment-thread under parentMessageID with
 // an initial head message, and returns the resulting CommentThread.
-func CreateComment(postID, parentMessageID, author, body string) (CommentThread, error) {
+// threadCRID and msgCRID are the per-thread and per-message comment RIDs;
+// pass 0 to skip RID assignment (for old content without RIDs).
+func CreateComment(postID, parentMessageID, author, body string, threadCRID, msgCRID int) (CommentThread, error) {
 	id := NewCommentID(parentMessageID)
 
 	head, err := AppendMessage(CommentPath(postID, id), Message{
 		Author: author,
 		Body:   body,
+		RID:    1, // first message in the comment thread
+		CRID:   threadCRID,
+		MCRID:  msgCRID,
 	})
 	if err != nil {
 		return CommentThread{}, err
 	}
 
-	return CommentThread{ID: id, Head: head}, nil
+	return CommentThread{ID: id, RID: threadCRID, MsgRID: msgCRID, Head: head}, nil
 }
 
 // AddReply appends a reply message to an existing comment-thread and
 // returns the message as written (ID/Date filled in). Open to anyone -
-// comment threads have no author/assigned restriction.
-func AddReply(postID, commentID, author, body string) (Message, error) {
+// comment threads have no author/assigned restriction. replyRID is the
+// message RID within the comment thread (pass 0 to skip).
+func AddReply(postID, commentID, author, body string, replyRID int) (Message, error) {
 	return AppendMessage(CommentPath(postID, commentID), Message{
 		Author: author,
 		Body:   body,
+		RID:    replyRID,
 	})
 }
 
@@ -77,6 +86,8 @@ func LoadComment(postID, commentID string) (CommentThread, error) {
 	}
 	return CommentThread{
 		ID:      commentID,
+		RID:     msgs[0].CRID,
+		MsgRID:  msgs[0].MCRID,
 		Head:    msgs[0],
 		Replies: msgs[1:],
 	}, nil

@@ -17,14 +17,14 @@ templ CommentPage(data CommentPageData) {
 
 		<h1>
 			Comment thread
-			@RefBadge(data.Comment.ID)
+			@RefBadge(data.Comment.ID, FormatCommentRID(data.Comment.RID))
 		</h1>
 
 		<div class="thread">
-			@CommentMessageBlock(data.Comment.Head)
+			@CommentMessageBlock(data.PostID, data.Comment.Head)
 
 			for _, reply := range data.Comment.Replies {
-				@CommentMessageBlock(reply)
+				@CommentMessageBlock(data.PostID, reply)
 			}
 		</div>
 
@@ -38,14 +38,14 @@ templ CommentPage(data CommentPageData) {
 	@LiveScript("/post/" + data.PostID + "/comment/" + data.Comment.ID + "/events")
 }
 
-templ CommentMessageBlock(msg posts.Message) {
+templ CommentMessageBlock(postID string, msg posts.Message) {
 	<div class="message" id={ "msg-" + msg.ID }>
 		<p class="message-meta">
 			{ msg.Author } · { msg.Date }
-			@RefBadge(msg.ID)
+			@RefBadge(msg.ID, FormatMsgRID(msg.RID))
 		</p>
 		<div class="message-body">
-			@templ.Raw(RenderBody(msg.Body))
+			@templ.Raw(RenderBody(msg.Body, postID))
 		</div>
 	</div>
 }
@@ -57,28 +57,28 @@ templ CommentCSS() {
             border-radius: 6px;
             padding: 0.75rem 1rem;
         }
-        
+
         .comment-head .message-meta a {
             color: var(--accent);
         }
-        
+
         .comment-form {
             display: flex;
             gap: 0.5rem;
             align-items: flex-end;
         }
-        
+
         .comment-form textarea {
             flex: 1;
             margin-bottom: 0;
             min-height: 2.5rem;
         }
-        
+
         /* Standalone comment-thread page */
         .comment-page .breadcrumb {
             margin-bottom: 1rem;
         }
-        
+
         .comment-page .breadcrumb a {
             font-size: 0.9rem;
             color: var(--muted);

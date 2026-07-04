@@ -21,13 +21,13 @@ templ PostList(data PostListData) {
 	<div class="post-container">
 		<div class="new-post-div">
 			@FilterBar(data.AllTags, data.Usernames, data.SelectedTags, data.SelectedAssignee)
-			
+
 			if data.CurrentUser != "" {
 				<form class="new-post-form" action="/post/new" method="post">
 					<h2>New Post</h2>
 
 					<input type="text" name="title" placeholder="Title" required/>
-					
+
 					@CheckboxGroup("assigned", "Assign to (besides you)", assignableUsers(data.Usernames, data.CurrentUser), nil)
 
 					@TagPicker(data.AllTags, nil)
@@ -135,7 +135,7 @@ templ PostCard(post posts.Post, preview string) {
 		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
 			<h2>
 				<span>{ post.Title }</span>
-				@RefBadge(post.ID)
+				@RefBadge(post.ID, FormatPostRID(post.RID))
 			</h2>
 			<p class="post-meta">
 				By { post.Author }
@@ -154,10 +154,10 @@ templ PostCard(post posts.Post, preview string) {
 		}
 		<a class="comment-link" href={ templ.SafeURL("/post/" + post.ID) }>
 			if preview != "" {
-				<div class="message-body">@templ.Raw(RenderBody(preview)) </div>
+				<div class="message-body">@templ.Raw(RenderBody(preview, post.ID)) </div>
 			}
 		</a>
-		
+
 	</div>
 }
 
@@ -202,7 +202,7 @@ templ PostListCSS() {
         .post-list {
             flex: 1;
         }
-        
+
 	    /* Multi-select for assigning users on post creation */
         .new-post-form select[multiple] {
             margin-bottom: 0.75rem;
@@ -231,13 +231,13 @@ templ PostListCSS() {
             color: var(--muted);
             font-size: 0.9rem;
         }
-        
+
         .post-preview {
             color: var(--text);
             font-size: 1.0rem;
         }
 
-        
+
         /* New post form */
         .new-post-form {
             flex: 1;
@@ -247,7 +247,7 @@ templ PostListCSS() {
             padding: 1.5rem;
             margin-bottom: 2.5rem;
         }
-        
+
         .new-post-form h2 {
             margin-bottom: 1rem;
         }

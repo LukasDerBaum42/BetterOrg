@@ -32,7 +32,7 @@ templ PostPage(data PostPageData) {
 	<article class="post-page">
 		<h1>
 			{ data.Post.Title }
-			@RefBadge(data.Post.ID)
+			@RefBadge(data.Post.ID, FormatPostRID(data.Post.RID))
 		</h1>
 
 		<p class="post-meta">
@@ -91,13 +91,13 @@ templ MessageBlock(postID string, msg posts.Message, comments []posts.CommentThr
 		<div class="message" id={ "msg-" + msg.ID }>
 			<p class="message-meta">
 				{ msg.Author } · { msg.Date }
-				@RefBadge(msg.ID)
+				@RefBadge(msg.ID, FormatMsgRID(msg.RID))
 			</p>
 			<div class="message-body">
 				if authorTrustedHTML {
-					@templ.Raw(RenderBodyTrusted(msg.Body))
+					@templ.Raw(RenderBodyTrusted(msg.Body, postID))
 				} else {
-					@templ.Raw(RenderBody(msg.Body))
+					@templ.Raw(RenderBody(msg.Body, postID))
 				}
 			</div>
 			if currentUser != "" {
@@ -128,13 +128,13 @@ templ CommentHead(postID string, c posts.CommentThread) {
 	<div class="comment-head">
 		<p class="message-meta">
 			{ c.Head.Author } · { c.Head.Date }
-			@RefBadge(c.ID)
+			@RefBadge(c.ID, FormatCommentRID(c.RID))
 			·
 			<span>{ replyCountLabel(len(c.Replies)) }</span>
 		</p>
 		<a class="comment-link" href={ templ.SafeURL("/post/" + postID + "/comment/" + c.ID) }>
 		<div class="message-body">
-			@templ.Raw(RenderBody(c.Head.Body))
+			@templ.Raw(RenderBody(c.Head.Body, postID))
 		</div>
 		</a>
 	</div>
@@ -194,22 +194,22 @@ templ PostCSS() {
             padding: 0.3rem;
             padding-top: 2rem;
         }
-		
+
 		/* Single post page */
         .post-page .post-meta {
             color: var(--muted);
             margin-bottom: 1.5rem;
         }
-        
+
         .post-page .content {
             font-size: 1.05rem;
         }
-        
+
         .post-page .content img {
             max-width: 100%;
             border-radius: 6px;
         }
-        
+
         /*pre {
             background: var(--text);
             color: var(--bg);
@@ -217,14 +217,14 @@ templ PostCSS() {
             border-radius: 6px;
             overflow-x: auto;
         }*/
-        
+
         code {
             background: var(--code-bg);
             padding: 0.15rem 0.4rem;
             border-radius: 4px;
             font-size: 0.9em;
         }
-        
+
         /* Edit post page */
         .edit-post form textarea {
             min-height: 20rem;

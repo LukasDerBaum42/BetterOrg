@@ -35,9 +35,18 @@ func main() {
 
 	authSvc := auth.New(db)
 
-	// Wire the refs resolver: lets #id references inside message bodies
-	// turn into links. See posts/resolver.go and render/render.go.
-	renderpkg.SetResolver(posts.RefResolver{})
+	// Wire the refs resolver: lets #id and #tN-mN references inside
+	// message bodies turn into links. The LookupRIDFunc closure bridges
+	// store.DB into the posts package without an import cycle.
+	renderpkg.SetResolver(posts.RefResolver{
+		LookupRIDFunc: func(ridKey string) (postID, msgID, commentID, kind string, ok bool) {
+			entry, found, err := db.LookupRID(ridKey)
+			if err != nil || !found {
+				return "", "", "", "", false
+			}
+			return entry.PostID, entry.MsgID, entry.CommentID, entry.Kind, true
+		},
+	})
 
 	// One shared broker for the whole process - see live/broker.go.
 	// registerPostRoutes both publishes to it (after a message/comment
@@ -53,11 +62,10 @@ func main() {
 	})
 
 	registerAuthRoutes(r, authSvc)
-	registerPostRoutes(r, authSvc, broker)
+	registerPostRoutes(r, authSvc, broker, db)
 
 	log.Println("Listening on :8377")
 	if err := http.ListenAndServe(":8377", r); err != nil {
 		log.Fatal(err)
 	}
 }
-

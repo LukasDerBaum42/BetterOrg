@@ -24,6 +24,9 @@ import (
 // so this is backward compatible with existing thread files.
 type Message struct {
 	ID     string `json:"id"`
+	RID    int    `json:"rid,omitempty"`   // relative ID (m1, m2, ...), 0 means not assigned
+	CRID   int    `json:"crid,omitempty"`  // comment RID per-thread (c1, c2, ...), only on comment heads
+	MCRID  int    `json:"mcrid,omitempty"` // comment RID per-message (c1 under m2, ...), only on comment heads
 	Author string `json:"author"`
 	Date   string `json:"date"` // RFC3339
 	Body   string `json:"-"`    // markdown content, stored separately from the JSON header
@@ -78,9 +81,12 @@ func ParseThread(raw []byte) []Message {
 func formatMessage(m Message) (string, error) {
 	header := struct {
 		ID     string `json:"id"`
+		RID    int    `json:"rid,omitempty"`
+		CRID   int    `json:"crid,omitempty"`
+		MCRID  int    `json:"mcrid,omitempty"`
 		Author string `json:"author"`
 		Date   string `json:"date"`
-	}{m.ID, m.Author, m.Date}
+	}{m.ID, m.RID, m.CRID, m.MCRID, m.Author, m.Date}
 
 	headerJSON, err := json.Marshal(header)
 	if err != nil {

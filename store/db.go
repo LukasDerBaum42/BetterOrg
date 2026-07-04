@@ -37,6 +37,19 @@ CREATE TABLE IF NOT EXISTS sessions (
 	created_at TEXT NOT NULL DEFAULT (datetime('now')),
 	expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS rid_counters (
+	name  TEXT PRIMARY KEY,
+	value INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS rid_index (
+	rid_key    TEXT PRIMARY KEY,
+	post_id    TEXT NOT NULL,
+	msg_id     TEXT,
+	comment_id TEXT,
+	kind       TEXT NOT NULL
+);
 `
 
 // Open connects to (creating if necessary) the sqlite database at path

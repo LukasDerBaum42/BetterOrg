@@ -3,6 +3,8 @@ package templates
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/a-h/templ"
 
@@ -17,8 +19,8 @@ import (
 //
 // Thin wrapper around render.ToHTML so templ files only need to import
 // the templates-local helpers, not reach into BetterOrg/render directly.
-func RenderBody(body string) string {
-	return render.ToHTML(body, false)
+func RenderBody(body string, postID string) string {
+	return render.ToHTML(body, false, postID)
 }
 
 // RenderBodyTrusted renders a top-level message body the same way as
@@ -29,8 +31,51 @@ func RenderBody(body string) string {
 // itself controls. See render.ToHTML's doc comment for why this
 // distinction matters: getting it backwards is a stored-XSS hole, not a
 // cosmetic difference.
-func RenderBodyTrusted(body string) string {
-	return render.ToHTML(body, true)
+func RenderBodyTrusted(body string, postID string) string {
+	return render.ToHTML(body, true, postID)
+}
+
+// shortenID truncates a raw timestamp ID for display. Full IDs like
+// "20260703182610.533063860" become "…82610". Comment IDs with "_" are
+// shortened to just the suffix part.
+func shortenID(id string) string {
+	// Comment IDs: show just the suffix after "_"
+	if i := strings.LastIndex(id, "_"); i >= 0 {
+		id = id[i+1:]
+	}
+	// Strip the decimal part for messages
+	if i := strings.Index(id, "."); i >= 0 {
+		id = id[:i]
+	}
+	// Show last 5 digits
+	if len(id) > 5 {
+		id = "…" + id[len(id)-5:]
+	}
+	return id
+}
+
+// FormatPostRID returns "t1" for a post with RID=1, or "" if no RID.
+func FormatPostRID(rid int) string {
+	if rid == 0 {
+		return ""
+	}
+	return fmt.Sprintf("t%d", rid)
+}
+
+// FormatMsgRID returns "m1" for a message with RID=1, or "" if no RID.
+func FormatMsgRID(rid int) string {
+	if rid == 0 {
+		return ""
+	}
+	return fmt.Sprintf("m%d", rid)
+}
+
+// FormatCommentRID returns "c1" for a comment with RID=1, or "" if no RID.
+func FormatCommentRID(rid int) string {
+	if rid == 0 {
+		return ""
+	}
+	return fmt.Sprintf("c%d", rid)
 }
 
 // RenderToString renders any templ.Component to a plain string instead

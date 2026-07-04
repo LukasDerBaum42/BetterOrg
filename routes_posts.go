@@ -10,6 +10,7 @@ import (
 	"BetterOrg/live"
 	"BetterOrg/posts"
 	renderpkg "BetterOrg/render"
+	"BetterOrg/store"
 	"BetterOrg/templates"
 )
 
@@ -26,7 +27,7 @@ import (
 // subscribes browsers to those publishes. See LiveScript in
 // templates/ref_badge.templ for how the client inserts the HTML once it
 // arrives.
-func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker) {
+func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker, db *store.DB) {
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		allPosts, err := posts.ListPosts()
 		if err != nil {
@@ -91,21 +92,27 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker
 		// free-text box for new ones (comma-separated, name="new_tags").
 		tags := append(r.Form["tags"], posts.SplitTagInput(r.FormValue("new_tags"))...)
 
-		p, err := posts.CreatePost(title, currentUser, assigned, tags)
+		p, err := posts.CreatePost(title, currentUser, assigned, tags, db)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
 
 		if content != "" {
-			_, err = posts.AppendMessage(posts.ThreadPath(p.ID), posts.Message{
+			threadPath := posts.ThreadPath(p.ID)
+			msgRID := posts.NextMessageRID(threadPath)
+
+			msg, err := posts.AppendMessage(threadPath, posts.Message{
 				Author: currentUser,
 				Body:   content,
+				RID:    msgRID,
 			})
 			if err != nil {
 				http.Error(w, err.Error(), 500)
 				return
 			}
+
+			posts.IndexMessageRID(db, p.ID, p.RID, msg.ID, msgRID)
 		}
 
 		// Publish to the homepage, not the post's own topic - nobody can
@@ -209,14 +216,20 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker
 			return
 		}
 
-		msg, err := posts.AppendMessage(posts.ThreadPath(id), posts.Message{
+		threadPath := posts.ThreadPath(id)
+		msgRID := posts.NextMessageRID(threadPath)
+
+		msg, err := posts.AppendMessage(threadPath, posts.Message{
 			Author: currentUser,
 			Body:   content,
+			RID:    msgRID,
 		})
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
+
+		posts.IndexMessageRID(db, post.ID, post.RID, msg.ID, msgRID)
 
 		// Render with a non-empty placeholder, not the sender's own
 		// currentUser: this HTML is broadcast to every viewer of the
@@ -318,16 +331,33 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker
 			return
 		}
 
-		if _, err := posts.LoadPost(id); err != nil {
+		post, err := posts.LoadPost(id)
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 
-		comment, err := posts.CreateComment(id, msgID, currentUser, content)
+		// Calculate comment RIDs before creating (file write).
+		threadCRID, msgCRID := posts.NextCommentRIDs(id, msgID)
+
+		// Find the parent message's RID for indexing.
+		parentMsgRID := 0
+		if msgs, err := posts.LoadThread(posts.ThreadPath(id)); err == nil {
+			for _, m := range msgs {
+				if m.ID == msgID {
+					parentMsgRID = m.RID
+					break
+				}
+			}
+		}
+
+		comment, err := posts.CreateComment(id, msgID, currentUser, content, threadCRID, msgCRID)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
+
+		posts.IndexCommentRIDs(db, id, comment.ID, post.RID, parentMsgRID, threadCRID, msgCRID)
 
 		if html, err := templates.RenderToString(templates.CommentHead(id, comment)); err == nil {
 			broker.Publish(live.PostTopic(id), live.Event{
@@ -394,13 +424,16 @@ func registerPostRoutes(r chi.Router, authSvc *auth.Service, broker *live.Broker
 
 		content := r.FormValue("content")
 		if strings.TrimSpace(content) != "" {
-			msg, err := posts.AddReply(id, commentID, currentUser, content)
+			commentPath := posts.CommentPath(id, commentID)
+			replyRID := posts.NextMessageRID(commentPath)
+
+			msg, err := posts.AddReply(id, commentID, currentUser, content, replyRID)
 			if err != nil {
 				http.Error(w, err.Error(), 500)
 				return
 			}
 
-			if html, err := templates.RenderToString(templates.CommentMessageBlock(msg)); err == nil {
+			if html, err := templates.RenderToString(templates.CommentMessageBlock(id, msg)); err == nil {
 				broker.Publish(live.CommentTopic(id, commentID), live.Event{
 					Name: "reply",
 					Data: live.EventData{

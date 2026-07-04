@@ -1,25 +1,21 @@
 package templates
 
-// RefBadge renders a small "#id" button next to a post title, message,
-// or comment head. Clicking it copies "#id" to the clipboard.
-//
-// Implementation note: this uses a plain data-ref-id attribute plus one
-// delegated click listener (added once in base_layout.templ) rather than
-// templ's inline JS-call attribute syntax, since the data-attribute
-// approach is simpler to read and more portable across templ versions.
-//
-// HOW TO EXTEND THIS LATER: if you want badges to show something other
-// than the raw ID (e.g. a short title preview on hover), this is the one
-// place to change - every call site (post cards, messages, comment
-// heads) already goes through here.
-templ RefBadge(id string) {
+// RefBadge renders a small badge next to a post title, message, or
+// comment head. Shows the RID (e.g. "t1", "m2") if available, otherwise
+// a shortened version of the raw ID. Clicking copies "#id" to clipboard.
+// The rid parameter is the human-readable relative ID; pass "" to skip.
+templ RefBadge(id string, rid string) {
 	<button
 		type="button"
 		class="ref-badge"
-		title="Copy reference"
+		title={ "#" + id }
 		data-ref-id={ id }
 	>
-		#{ id }
+		if rid != "" {
+			{ rid }
+		} else {
+			#{ shortenID(id) }
+		}
 	</button>
 }
 
@@ -35,7 +31,7 @@ templ CheckBoxCSS(){
 		    gap: 0.5rem;
 			margin-bottom: 0.75rem;
 		}
-		
+
 		.checkbox-pill {
 		    display: inline-flex;
 			align-items: center;
@@ -52,11 +48,11 @@ templ CheckBoxCSS(){
             background: var(--imput-bg);
             color: var(--text);
 		}
-		
+
 		.checkbox-pill:hover {
 		    border-color: var(--accent);
 		}
-		
+
 		.checkbox-pill input[type="checkbox"] {
 		    margin: 0;
 		    width: 0.95rem;
@@ -64,7 +60,7 @@ templ CheckBoxCSS(){
 		    accent-color: var(--accent);
 		    cursor: pointer;
 		}
-		
+
 		/* When checked, highlight the whole pill so selection is obvious at a
 		   glance without having to look closely at the tiny checkbox itself.
 		   :has() covers current browsers with zero JS; .is-checked is a
@@ -95,9 +91,9 @@ templ CheckBoxScript() {
     				pill.classList.toggle("is-checked", box.checked);
          	});
         }
-        
+
         document.addEventListener("DOMContentLoaded", syncCheckboxPills);
-        
+
         document.addEventListener("change", function (event) {
          	if (event.target.matches('.checkbox-pill input[type="checkbox"]')) {
       			event.target.closest(".checkbox-pill").classList.toggle("is-checked", event.target.checked);
@@ -119,6 +115,8 @@ templ RefBadgeScript() {
          	const badge = event.target.closest(".ref-badge");
        		if (!badge) return;
 
+        	event.stopImmediatePropagation();
+        	event.preventDefault();
         	const id = badge.dataset.refId;
         	if (!id) return;
 
@@ -143,7 +141,7 @@ templ RefBadgeScript() {
         		fallbackCopy(text);
         		showCopied();
         	}
-        });
+        }, true);
 
         // fallbackCopy handles browsers/contexts where the async Clipboard API
         // isn't available (e.g. non-HTTPS contexts in some browsers).

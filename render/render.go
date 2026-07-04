@@ -52,7 +52,8 @@ func SetResolver(r refs.Resolver) {
 
 // ToHTML converts raw markdown body text (as stored in a Message) into
 // HTML: first resolving #id references into links, then rendering
-// markdown on top.
+// markdown on top. contextPostID is the post being rendered in, used
+// for resolving relative RID refs like #m1 or #c1-m3.
 //
 // allowHTML controls whether raw HTML embedded in the markdown source is
 // rendered as live HTML (true) or escaped to visible text (false).
@@ -62,35 +63,38 @@ func SetResolver(r refs.Resolver) {
 // person submitting the request controls (e.g. a form field) rather
 // than a value looked up server-side. Passing this wrong is a stored-XSS
 // vulnerability, not a cosmetic bug.
-func ToHTML(body string, allowHTML bool) string {
-	withRefs := body
-	if resolver != nil {
-		withRefs = refs.Render(body, resolver)
-	}
-
+func ToHTML(body string, allowHTML bool, contextPostID string) string {
+	// Render markdown FIRST, then replace #id / #tN-mN / @user patterns
+	// in the resulting HTML. This order matters: if we injected <a> tags
+	// before markdown rendering, goldmark's safe mode would escape them
+	// into visible &lt;a&gt; text.
 	parser := mdParserSafe
 	if allowHTML {
 		parser = mdParserUnsafe
 	}
 
 	var buf bytes.Buffer
-	if err := parser.Convert([]byte(withRefs), &buf); err != nil {
-		// Fall back to escaped plain text rather than dropping content
-		// or panicking - a rendering bug shouldn't take the whole page down.
-		return strings.ReplaceAll(withRefs, "<", "&lt;")
+	if err := parser.Convert([]byte(body), &buf); err != nil {
+		return strings.ReplaceAll(body, "<", "&lt;")
 	}
 
 	s := buf.String()
 
 	if allowHTML {
-		// goldmark re-escapes the <a> tags refs.Render already produced
-		// (since they're embedded as raw HTML in markdown source); unescape
-		// just those entities back. This mirrors the original md_to_HTML
-		// workaround from main.go. Only safe to do when allowHTML is true:
-		// for untrusted content this would undo the very escaping that
-		// keeps injected HTML inert, so it must stay inside this branch.
+		// goldmark re-escapes raw HTML that trusted authors embedded in
+		// their markdown source; unescape those entities back so the
+		// HTML renders live. Only safe inside this branch — for
+		// untrusted content this would undo the escaping that keeps
+		// injected HTML inert.
 		s = strings.ReplaceAll(s, "&lt;", "<")
 		s = strings.ReplaceAll(s, "&gt;", ">")
+	}
+
+	// Now inject ref/mention links into the already-rendered HTML.
+	// The #id and @user patterns survive markdown rendering as plain
+	// text, so they're still present and replaceable.
+	if resolver != nil {
+		s = refs.Render(s, resolver, contextPostID)
 	}
 
 	return s
